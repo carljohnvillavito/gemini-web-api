@@ -185,6 +185,17 @@ class KeyCase(unittest.TestCase):
         self.assertIsNone(usage.snapshot(None)["first_seen"])
         self.assertEqual(usage.snapshot("never-seen")["requests"], 0)
 
+    def test_dashboard_polls_do_not_count_as_usage(self):
+        device = "DashboardPollDevice0123456789Ab"
+        token = keys.mint(device)
+        with self._client() as client:
+            first = client.get("/v1/usage", headers={"authorization": f"Bearer {token}"})
+            self.assertEqual(first.status_code, 200)
+            self.assertEqual(first.json()["usage"]["requests"], 0)
+            client.get("/v1/usage", headers={"authorization": f"Bearer {token}"})
+            again = client.get("/v1/usage", headers={"authorization": f"Bearer {token}"})
+            self.assertEqual(again.json()["usage"]["requests"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

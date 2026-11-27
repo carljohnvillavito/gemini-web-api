@@ -739,12 +739,20 @@ class UsageMiddleware:
     """
 
     MEASURED_PREFIX = "/v1/"
+    # Self-reporting and key minting are not usage; counting them would let a
+    # polling dashboard inflate its own numbers.
+    SKIP_PATHS = frozenset({"/v1/usage", "/v1/keys/claim"})
 
     def __init__(self, app):
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] != "http" or not scope.get("path", "").startswith(self.MEASURED_PREFIX):
+        path = scope.get("path", "")
+        if (
+            scope["type"] != "http"
+            or not path.startswith(self.MEASURED_PREFIX)
+            or path in self.SKIP_PATHS
+        ):
             return await self.app(scope, receive, send)
 
         path = scope.get("path", "")
