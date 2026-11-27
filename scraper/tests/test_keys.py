@@ -164,10 +164,20 @@ class KeyCase(unittest.TestCase):
             use = client.get("/v1/usage", headers={"authorization": f"Bearer {key}"})
             self.assertEqual(use.status_code, 200)
 
-    def test_claim_endpoint_needs_a_credential(self):
+    def test_claim_is_self_serve_when_unlocked(self):
+        # No GEMINI_CLAIM_CODE, no master header: the dashboard click must work.
         with self._client() as client:
-            response = client.post("/v1/keys/claim", json={"device": DEVICE})
-            self.assertIn(response.status_code, (401, 503))
+            ok = client.post("/v1/keys/claim", json={"device": DEVICE})
+            self.assertEqual(ok.status_code, 200)
+            self.assertEqual(ok.json()["key"], keys.mint(DEVICE))
+
+    def test_claim_needs_a_credential_when_locked(self):
+        os.environ["GEMINI_CLAIM_CODE"] = "one-time-code"
+        with self._client() as client:
+            denied = client.post("/v1/keys/claim", json={"device": DEVICE})
+            self.assertEqual(denied.status_code, 401)
+            ok = client.post("/v1/keys/claim", json={"code": "one-time-code", "device": DEVICE})
+            self.assertEqual(ok.status_code, 200)
 
     # ------------------------------------------------------------- usage
 

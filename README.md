@@ -304,7 +304,7 @@ switch is an environment variable so the same image runs locally and hosted.
 | `GEMINI_MAX_BODY` | `65536` | `65536` | request body ceiling in bytes |
 | `GEMINI_ENABLE_RAW` | on | off | expose `/v1/raw` |
 | `GEMINI_COOKIE_PERSIST` | on | off | write a rotated jar back to disk |
-| `GEMINI_CLAIM_CODE` | — | — | one-time code a browser exchanges for a device key |
+| `GEMINI_CLAIM_CODE` | — | — | optional lock: set it and minting needs the code |
 | `GEMINI_KEY_SECRET` | derived from `GEMINI_API_KEY` | same | HMAC secret for device keys |
 | `GEMINI_REVOKED_KIDS` | — | — | comma-separated device-key ids to refuse |
 
@@ -315,20 +315,23 @@ unauthenticated proxy to the account in the jar.
 
 ### Device keys — the dashboard flow
 
-The master key never has to leave your hands. Users open `/dashboard`, paste
-`GEMINI_CLAIM_CODE` once, and the browser mints its own key:
+The master key never has to leave your hands. Users open `/dashboard`, press
+**generate**, and the browser mints its own key — no code, no account, nothing
+to know beforehand:
 
 - the key is `gk1.<payload>.<hmac-sha256>`, payload binds a random device id;
 - it lives only in that browser's `localStorage` — **there is no key database
   anywhere in this project**; the server re-verifies the signature per request
   and remembers nothing;
 - minting is deterministic per device: the same browser always receives the
-  same key, so re-claiming cannot multiply keys;
+  same key, so re-generating cannot multiply keys;
 - the dashboard prints the full key once at generation, then shows live usage
   (requests, tokens, latency, tools, recent calls) from the serving instance
   plus an all-time ledger the device keeps for itself;
 - revoke by listing the key id in `GEMINI_REVOKED_KIDS`; rotate everything by
-  rotating `GEMINI_KEY_SECRET`. Claim attempts are rate-limited to 6/min.
+  rotating `GEMINI_KEY_SECRET`. Mint attempts are rate-limited to 6/min;
+- set `GEMINI_CLAIM_CODE` if you ever want to lock minting to code holders —
+  unset (the default) keeps it one-click.
 
 What that buys, concretely:
 

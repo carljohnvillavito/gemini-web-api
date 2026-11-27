@@ -64,21 +64,17 @@
 
       <form class="claim" id="claimForm">
         <h3>Generate</h3>
-        <p class="sub">Paste this deployment's claim code (or leave empty if you hold the master key —
-        it works too). The same browser always gets the <em>same</em> key back.</p>
-        <div class="claim-row">
+        <p class="sub">One click. This browser gets its own key instantly — the same browser always
+        gets the <em>same</em> key back, and it lives only here.</p>
+        <div class="claim-row" id="lockRow" hidden>
           <label class="field">
-            <span>claim code</span>
-            <input id="claimCode" type="password" autocomplete="off" spellcheck="false" placeholder="GEMINI_CLAIM_CODE value">
-          </label>
-          <label class="field">
-            <span>device id <em>(auto)</em></span>
-            <input id="deviceId" type="text" readonly class="mono">
+            <span>access code <em>(this deployment is locked)</em></span>
+            <input id="claimCode" type="password" autocomplete="off" spellcheck="false" placeholder="paste the access code">
           </label>
         </div>
         <div class="claim-row">
           <button class="btn btn-primary" id="claimBtn" type="submit">
-            <svg aria-hidden="true"><use href="#i-key"/></svg> generate device key
+            <svg aria-hidden="true"><use href="#i-key"/></svg> generate my API key
           </button>
           <span class="claim-msg" id="claimMsg" role="status"></span>
         </div>

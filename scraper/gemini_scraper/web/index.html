@@ -509,12 +509,13 @@ data: [DONE]</code></pre>
 
       <h3 class="mt-7">Device keys — one per browser, no key database</h3>
       <p>
-        Instead of handing the master key around, open the <a href="/dashboard">dashboard</a>, paste the
-        claim code once, and the browser mints <em>its own</em> key. The key is a signed token
-        (<code>gk1.&lt;payload&gt;.&lt;hmac&gt;</code>) stored only in that browser's
+        Instead of handing the master key around, open the <a href="/dashboard">dashboard</a> and press
+        <strong>generate</strong> — one click, and the browser mints <em>its own</em> key. The key is a
+        signed token (<code>gk1.&lt;payload&gt;.&lt;hmac&gt;</code>) stored only in that browser's
         <code>localStorage</code> — the server keeps no key table, it just re-verifies the HMAC on every
-        request. Claiming from the same browser always returns the same key, so a device can only ever
-        own one, and nothing is stored to enforce that.
+        request. Generating from the same browser always returns the same key, so a device can only ever
+        own one, and nothing is stored to enforce that. Want to lock minting down? Set
+        <code>GEMINI_CLAIM_CODE</code> and the button asks for it.
       </p>
 
       <div class="grid grid-3 mt-5">

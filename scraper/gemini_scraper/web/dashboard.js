@@ -17,7 +17,7 @@
   const el = {
     dot: $("dot"), dotText: $("dotText"),
     ksStatus: $("ksStatus"), ksKid: $("ksKid"), ksDevice: $("ksDevice"), ksCreated: $("ksCreated"),
-    claimForm: $("claimForm"), claimCode: $("claimCode"), deviceId: $("deviceId"),
+    claimForm: $("claimForm"), claimCode: $("claimCode"), lockRow: $("lockRow"),
     claimBtn: $("claimBtn"), claimMsg: $("claimMsg"),
     reveal: $("reveal"), revealKey: $("revealKey"), copyReveal: $("copyReveal"),
     copyKey: $("copyKey"), peekKey: $("peekKey"), wipeKey: $("wipeKey"),
@@ -119,7 +119,7 @@
 
   function renderKeyState(valid) {
     const s = keyState();
-    el.deviceId.value = ensureDevice();
+    ensureDevice();
     el.ksDevice.textContent = lsGet(LS.device);
 
     if (s.state === "none") {
@@ -143,10 +143,16 @@
 
   // ------------------------------------------------------------- claim
 
+  // A locked deployment (GEMINI_CLAIM_CODE set) reveals the access-code field;
+  // open deployments never ask the user for anything but the click.
+  fetch("/health").then((r) => r.json()).then((h) => {
+    if (h && h.claim_enabled && !lsGet(LS.key)) $("lockRow").hidden = false;
+  }).catch(() => {});
+
   el.claimForm.addEventListener("submit", async (event) => {
     event.preventDefault();
     const device = ensureDevice();
-    const code = el.claimCode.value.trim();
+    const code = el.claimCode ? el.claimCode.value.trim() : "";
     el.claimBtn.disabled = true;
     el.claimMsg.className = "claim-msg";
     el.claimMsg.textContent = "minting…";
@@ -166,7 +172,7 @@
       lsSet(LS.kid, data.kid);
       lsSet(LS.created, new Date().toISOString().slice(0, 10));
       el.claimMsg.className = "claim-msg ok";
-      el.claimMsg.textContent = "device key active";
+      el.claimMsg.textContent = "done — this is your API key";
       el.claimCode.value = "";
       el.reveal.hidden = false;
       el.revealKey.textContent = data.key;

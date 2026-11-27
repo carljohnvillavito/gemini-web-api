@@ -269,11 +269,12 @@ def _presented_key(request) -> str:
 
 
 async def v1_claim_key(request) -> JSONResponse:
-    """Exchange a claim code (or the master key) for this browser's device key.
+    """Mint this browser's device key.
 
-    Deliberately reachable without a key: a browser that has none yet is the
-    caller. The claim code is the credential, it is compared in constant time,
-    and the exchange is rate limited far below the generation limit.
+    Self-serve by default: a browser posts its random device id and gets its
+    key, no code, no account. Setting ``GEMINI_CLAIM_CODE`` re-locks minting to
+    code holders (the master key always mints). A device key can never mint —
+    only the code or the master may. Rate limited to 6 attempts/min per client.
     """
     if not keys.enabled():
         return JSONResponse(
@@ -304,18 +305,9 @@ async def v1_claim_key(request) -> JSONResponse:
         return _error(ValueError("device fingerprint must be 16-64 chars of [A-Za-z0-9_-]"), 400)
 
     master_ok = security.key_matches(_presented_key(request))
+    locked = bool(security.claim_code())
     code_ok = isinstance(code, str) and keys.claim_code_matches(code)
-    if not (master_ok or code_ok):
-        if security.require_key() and not security.claim_code():
-            return JSONResponse(
-                {
-                    "error": {
-                        "type": "NotConfigured",
-                        "message": "no GEMINI_CLAIM_CODE on this deployment; present the master key to issue a device key",
-                    }
-                },
-                status_code=503,
-            )
+    if locked and not (master_ok or code_ok):
         response = JSONResponse(
             {"error": {"type": "Unauthorized", "message": "claim code is missing or wrong"}},
             status_code=401,
