@@ -725,19 +725,22 @@ class ApiKeyMiddleware:
 
     OPEN_PATHS = {"/", "/play", "/dashboard", "/health", "/favicon.ico", "/v1/keys/claim"}
     OPEN_PREFIXES = ("/static/",)
-    # EventSource and friends cannot set request headers, so the two SSE paths
-    # also read the key from the query string. Everything else stays header-only
-    # so credentials do not leak into proxy logs by default.
-    QUERY_KEY_PATHS = frozenset({"/v1/stream", "/v1/chat/stream", "/v1/usage/stream"})
+    # A key may ride in the query string on GET/HEAD: EventSource cannot set
+    # headers at all, and a browser address bar or a pasted URL is the shortest
+    # path to a first request. POST stays header-only -- it has headers and a
+    # body, so there is no reason to put a credential in the path. A query
+    # credential can end up in proxy and access logs; headers are the default
+    # and win when both are present.
+    QUERY_KEY_NAMES = ("key", "api_key")
 
     @classmethod
     def _query_key(cls, scope) -> str:
-        if scope.get("method") not in ("GET", "HEAD") or scope.get("path") not in cls.QUERY_KEY_PATHS:
+        if scope.get("method") not in ("GET", "HEAD"):
             return ""
         raw = (scope.get("query_string") or b"").decode("latin-1")
         for pair in raw.split("&"):
             name, _, value = pair.partition("=")
-            if name in ("key", "api_key"):
+            if name in cls.QUERY_KEY_NAMES:
                 return unquote(value).strip()
         return ""
 

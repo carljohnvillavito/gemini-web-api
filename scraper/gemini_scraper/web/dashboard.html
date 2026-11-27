@@ -153,12 +153,19 @@
         <span class="card-icon"><svg aria-hidden="true"><use href="#i-bolt"/></svg></span>
         <div>
           <h2 id="intTitle">Use it</h2>
-          <p class="sub">Send the key as a bearer token. The playground picks it up automatically.</p>
+          <p class="sub">Send the key as a bearer token, or in the URL on any GET. The playground picks it up automatically.</p>
         </div>
       </div>
       <div class="key-box">
         <code id="curlSnippet" class="mono"></code>
         <button class="btn btn-ghost btn-sm" id="copyCurl" type="button">
+          <svg aria-hidden="true"><use href="#i-copy"/></svg> copy
+        </button>
+      </div>
+      <p class="sub" id="urlNote">No headers to set? The key can ride in the URL on any GET request.</p>
+      <div class="key-box">
+        <code id="urlSnippet" class="mono"></code>
+        <button class="btn btn-ghost btn-sm" id="copyUrl" type="button">
           <svg aria-hidden="true"><use href="#i-copy"/></svg> copy
         </button>
       </div>

@@ -221,10 +221,66 @@ POST takes the same fields as a JSON body, so `{"ask":"hi","think":true}` and
 `?ask=hi&think=true` are equivalent. Bad parameters (missing `ask`, unknown
 tool, unreadable boolean) come back as `400` with the reason, never a 500 shell.
 
-Credentials go in `authorization: Bearer <key>` or `x-api-key`. `EventSource`
-cannot set headers, so the three SSE paths — `/v1/stream`, `/v1/chat/stream`,
-`/v1/usage/stream` — also accept `?key=<key>`; every other route is
-header-only, so a key does not end up in proxy logs by accident.
+### Authentication
+
+Every `/v1/*` route except `/v1/keys/claim` needs a key: the deployment's master
+key, or a device key minted at `/dashboard`. Three places carry it, checked in
+this order:
+
+| where | example | applies to |
+|---|---|---|
+| `authorization` header | `authorization: Bearer gk1.…` | every route |
+| `x-api-key` header | `x-api-key: gk1.…` | every route |
+| `key` or `api_key` query parameter | `?key=gk1.…` | **GET and HEAD only** |
+
+A header wins when both are present, so a stale `?key=` in a copied URL cannot
+override a correct header.
+
+**Putting the key in the URL** — the short path for a browser address bar, a
+`curl` one-liner, an `<img>`/`<a>` URL, or `EventSource`, which cannot set
+request headers at all:
+
+```bash
+# simplest possible call: everything in the URL
+curl "localhost:8787/v1/chat?ask=hello&key=$KEY"
+
+# streaming, key in the URL, no headers at all
+curl -N "localhost:8787/v1/stream?ask=count+to+five&key=$KEY"
+
+# usage, straight from the browser address bar
+# http://localhost:8787/v1/usage?key=gk1.…
+```
+
+`api_key` is accepted as a synonym, for clients that spell it that way:
+
+```bash
+curl "localhost:8787/v1/chat?ask=hello&api_key=$KEY"
+```
+
+The same URL works in a browser:
+
+```
+https://bilyabits-gemini.vercel.app/v1/chat?ask=hello&key=gk1.…
+```
+
+and from `EventSource`, where the header form is impossible:
+
+```js
+const url = `/v1/stream?ask=${encodeURIComponent(prompt)}&key=${encodeURIComponent(key)}`;
+const source = new EventSource(url);
+source.onmessage = (event) => {
+  if (event.data === "[DONE]") return source.close();
+  const frame = JSON.parse(event.data);
+  if (frame.delta) append(frame.delta);
+};
+```
+
+Query credentials are **GET/HEAD only** — `POST` takes the key in a header, so
+it never ends up in a path. The trade-off is real and worth stating once: a URL
+lands in access logs, browser history, and `Referer` headers, so a key in a
+query string is more exposed than the same key in a header. Use the header form
+for anything long-lived or server-side; use `?key=` for a quick call from a
+browser, a one-off `curl`, or a client that cannot send headers.
 
 Streaming frames:
 

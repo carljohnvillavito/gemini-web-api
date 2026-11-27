@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from starlette.testclient import TestClient  # noqa: E402
 
 from gemini_scraper import keys, security, usage  # noqa: E402
-from gemini_scraper.server import app  # noqa: E402
+from gemini_scraper.server import ApiKeyMiddleware, app  # noqa: E402
 
 MANAGED = (
     "GEMINI_API_KEY",
@@ -204,11 +204,60 @@ class KeyCase(unittest.TestCase):
             rejected = client.get("/v1/stream?ask=ping&key=nope")
             self.assertEqual(rejected.status_code, 401)
 
-    def test_query_key_does_not_open_other_paths(self):
+    def test_query_key_works_on_any_get(self):
+        # Documented path for a browser address bar, curl one-liners, and
+        # EventSource, which cannot set headers.
         token = keys.mint(DEVICE)
         with self._client() as client:
-            response = client.get(f"/v1/usage?key={token}")
+            for path in ("/v1/usage", "/v1/models", "/v1/config"):
+                with self.subTest(path=path):
+                    response = client.get(f"{path}?key={token}")
+                    self.assertEqual(response.status_code, 200, path)
+
+    def test_query_key_alias_api_key(self):
+        token = keys.mint(DEVICE)
+        with self._client() as client:
+            response = client.get(f"/v1/usage?api_key={token}")
+            self.assertEqual(response.status_code, 200)
+
+    def test_query_key_reader_contract(self):
+        # The chat route reaches upstream, so the reader is asserted directly:
+        # GET/HEAD only, either name, first match wins.
+        token = keys.mint(DEVICE)
+        scope = lambda method, query: {  # noqa: E731 - a two-field scope stub
+            "type": "http",
+            "method": method,
+            "query_string": query.encode(),
+        }
+        self.assertEqual(
+            ApiKeyMiddleware._query_key(scope("GET", f"ask=ping&key={token}")), token
+        )
+        self.assertEqual(
+            ApiKeyMiddleware._query_key(scope("GET", f"ask=ping&api_key={token}")), token
+        )
+        self.assertEqual(
+            ApiKeyMiddleware._query_key(scope("HEAD", f"key={token}")), token
+        )
+        self.assertEqual(ApiKeyMiddleware._query_key(scope("POST", f"key={token}")), "")
+        self.assertEqual(ApiKeyMiddleware._query_key(scope("GET", "ask=ping")), "")
+
+    def test_query_key_is_not_accepted_on_post(self):
+        token = keys.mint(DEVICE)
+        with self._client() as client:
+            response = client.post(f"/v1/chat?key={token}", json={"ask": "ping"})
             self.assertEqual(response.status_code, 401)
+
+    def test_header_wins_over_a_bad_query_key(self):
+        token = keys.mint(DEVICE)
+        with self._client() as client:
+            response = client.get(
+                "/v1/usage?key=not-a-key", headers={"authorization": f"Bearer {token}"}
+            )
+            self.assertEqual(response.status_code, 200)
+
+    def test_a_bad_query_key_is_rejected(self):
+        with self._client() as client:
+            self.assertEqual(client.get("/v1/usage?key=nope").status_code, 401)
 
     # ------------------------------------------------------------- usage
 

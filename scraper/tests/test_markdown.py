@@ -19,7 +19,7 @@ REPO = TESTS.parent.parent
 class BrowserScriptsTest(unittest.TestCase):
     """The two DOM-free browser modules are covered by node's own runner."""
 
-    SUITES = ("markdown.test.js", "usage-agg.test.js", "play-layout.test.js")
+    SUITES = ("markdown.test.js", "usage-agg.test.js", "play-layout.test.js", "docs.test.js")
 
     def test_node_suites_pass(self):
         node = shutil.which("node")

@@ -27,6 +27,7 @@
     ledgerTotals: $("ledgerTotals"), bars: $("bars"), ledgerSince: $("ledgerSince"),
     recentBody: $("recentBody"), auto: $("auto"), refresh: $("refresh"),
     curlSnippet: $("curlSnippet"), copyCurl: $("copyCurl"),
+    urlSnippet: $("urlSnippet"), copyUrl: $("copyUrl"),
   };
 
   let pollTimer = null;
@@ -317,6 +318,7 @@
       el.instNote.textContent = keyState().state === "none"
         ? "generate a key to start counting"
         : "no instance has reported this key yet";
+      el.urlSnippet.textContent = `${location.origin}/v1/chat?ask=hello&key=<device key>`;
       el.recentBody.textContent = "";
       const row = el.recentBody.insertRow();
       const cell = row.insertCell();
@@ -377,6 +379,7 @@
     const shown = s.key ? s.key.slice(0, 14) + "…" : "<device key>";
     el.curlSnippet.textContent =
       `curl "${location.origin}/v1/chat?ask=hello" -H "authorization: Bearer ${shown}"`;
+    el.urlSnippet.textContent = `${location.origin}/v1/chat?ask=hello&key=${shown}`;
 
     mergeLedger(stats);
   }
@@ -483,6 +486,11 @@
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) pollUsage();
     schedulePoll();
+  });
+  el.copyUrl.addEventListener("click", () => {
+    const s = keyState();
+    const key = s.key || "<device key>";
+    copyText(`${location.origin}/v1/chat?ask=hello&key=${key}`, el.copyUrl);
   });
   el.copyCurl.addEventListener("click", () => {
     const s = keyState();
