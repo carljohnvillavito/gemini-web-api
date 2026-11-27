@@ -4,6 +4,13 @@
  * unit-tested under node). This file owns the transport, the working
  * indicator, and the small interactive bits inside rendered replies: copying a
  * code block and falling back when a generated image refuses to load.
+ *
+ * Two layout rules matter here and both were learned the hard way:
+ *  - the scroll position is captured *before* a repaint and restored after it,
+ *    because re-rendering makes the transcript taller and a naive
+ *    "am I at the bottom?" check then answers no and stops following;
+ *  - the reasoning pane grows with its content and lives inside the reply it
+ *    belongs to, so it can never spill out of the message box.
  */
 (function () {
   "use strict";
@@ -36,6 +43,7 @@
   let controller = null;
 
   const KEY_STORE = "gemini-web-api:key";
+  const FOLLOW_SLACK = 160; // px from the bottom still counts as "at the bottom"
 
   try {
     // session field wins; fall back to the dashboard's device key
@@ -62,17 +70,23 @@
 
   /* --------------------------------------------------------- scrolling ---- */
 
-  // Only follow the stream when the reader is already at the bottom; scrolling
-  // someone away from what they are reading is the usual chat-UI sin.
-  function nearBottom() {
-    const box = transcript;
-    if (!box) return true;
-    return box.scrollHeight - box.scrollTop - box.clientHeight < 120;
+  function gapFromBottom() {
+    if (!transcript) return 0;
+    return transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight;
   }
 
-  function follow(force) {
-    if (!transcript) return;
-    if (force || nearBottom()) transcript.scrollTop = transcript.scrollHeight;
+  function pinToBottom() {
+    if (transcript) transcript.scrollTop = transcript.scrollHeight;
+  }
+
+  // Repaint without stealing the reader's place: if they were at the bottom
+  // they stay at the bottom, otherwise the distance from the bottom is kept.
+  function repaint(node, html) {
+    const gap = gapFromBottom();
+    const following = gap <= FOLLOW_SLACK;
+    node.innerHTML = html;
+    if (following) pinToBottom();
+    else if (transcript) transcript.scrollTop = transcript.scrollHeight - transcript.clientHeight - gap;
   }
 
   /* ------------------------------------------------------------ working ---- */
@@ -93,6 +107,47 @@
     row.setAttribute("role", "status");
     row.setAttribute("aria-live", "polite");
     return row;
+  }
+
+  /* ------------------------------------------------------------ thinking ---- */
+
+  // A reasoning pane that expands as tokens arrive. It is a block inside the
+  // reply, not a floating panel: no fixed height, no nested scrollbar, so text
+  // can never be clipped by a box that is smaller than its contents.
+  function thinkingPane() {
+    const pane = document.createElement("div");
+    pane.className = "think";
+
+    const head = document.createElement("div");
+    head.className = "think-head";
+
+    const label = document.createElement("span");
+    label.className = "think-label";
+    label.textContent = "thinking";
+
+    const count = document.createElement("span");
+    count.className = "think-count";
+    count.textContent = "0 chars";
+
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "think-toggle";
+    toggle.textContent = "hide";
+    toggle.setAttribute("aria-expanded", "true");
+
+    toggle.addEventListener("click", () => {
+      const collapsed = pane.classList.toggle("is-collapsed");
+      toggle.textContent = collapsed ? "show" : "hide";
+      toggle.setAttribute("aria-expanded", collapsed ? "false" : "true");
+    });
+
+    head.append(label, count, toggle);
+
+    const body = document.createElement("div");
+    body.className = "think-body";
+
+    pane.append(head, body);
+    return { pane, body, count };
   }
 
   /* ------------------------------------------------------------- render ---- */
@@ -179,19 +234,36 @@
     sendBtn.textContent = "working…";
     if (empty) empty.hidden = true;
     addMessage("user", prompt);
-    follow(true);
-
-    const thinkEl = document.createElement("div");
-    thinkEl.className = "think";
-    log.append(thinkEl);
+    pinToBottom();
 
     const working = workingRow();
     log.append(working);
 
-    const body = addMessage("bot", "");
+    // The reply is one message: reasoning on top, answer underneath, both in
+    // the same column so neither can drift outside the bubble.
+    const row = document.createElement("div");
+    row.className = "msg bot";
+    const who = document.createElement("div");
+    who.className = "who";
+    who.textContent = "gemini";
+
+    const stack = document.createElement("div");
+    stack.className = "body";
+
+    const thinking = thinkingPane();
+    thinking.pane.hidden = true;
+
+    const body = document.createElement("div");
+    body.className = "answer";
+
+    stack.append(thinking.pane, body);
+    row.append(who, stack);
+    log.append(row);
+    pinToBottom();
+
     const meta = document.createElement("div");
     meta.className = "meta";
-    body.after(meta);
+    row.after(meta);
 
     const params = new URLSearchParams({ ask: prompt });
     if (conversation) {
@@ -203,21 +275,26 @@
 
     let answer = "";
     let thoughts = "";
-    let painted = 0;
-    let frame = 0;
+    let paintedAnswer = 0;
+    let paintedThoughts = 0;
+    let answerFrame = 0;
+    let thinkFrame = 0;
 
-    // Re-rendering the whole reply on every delta is correct but wasteful;
-    // one paint per animation frame keeps long answers smooth.
-    function paint() {
-      frame = 0;
-      if (painted === answer.length) return;
-      painted = answer.length;
-      body.innerHTML = render(answer);
-      follow(false);
+    function paintAnswer() {
+      answerFrame = 0;
+      if (paintedAnswer === answer.length) return;
+      paintedAnswer = answer.length;
+      repaint(body, render(answer));
     }
 
-    function schedule() {
-      if (!frame) frame = window.requestAnimationFrame(paint);
+    function paintThinking() {
+      thinkFrame = 0;
+      if (paintedThoughts === thoughts.length) return;
+      paintedThoughts = thoughts.length;
+      const following = gapFromBottom() <= FOLLOW_SLACK;
+      thinking.body.textContent = thoughts;
+      thinking.count.textContent = thoughts.length.toLocaleString() + " chars";
+      if (following) pinToBottom();
     }
 
     controller = new AbortController();
@@ -267,14 +344,13 @@
 
           if (event.thinking_delta) {
             thoughts += event.thinking_delta;
-            thinkEl.classList.add("on");
-            thinkEl.textContent = thoughts;
-            follow(false);
+            if (thinking.pane.hidden) thinking.pane.hidden = false;
+            if (!thinkFrame) thinkFrame = window.requestAnimationFrame(paintThinking);
           }
           if (event.delta) {
             if (working.isConnected) working.remove();
             answer += event.delta;
-            schedule();
+            if (!answerFrame) answerFrame = window.requestAnimationFrame(paintAnswer);
           }
           if (event.event === "done") {
             if (event.conversationId) {
@@ -303,7 +379,11 @@
         body.innerHTML = render(answer) + '<div class="err">' + escapeText(String(error.message || error)) + "</div>";
       }
     } finally {
-      if (frame) window.cancelAnimationFrame(frame);
+      if (answerFrame) window.cancelAnimationFrame(answerFrame);
+      if (thinkFrame) window.cancelAnimationFrame(thinkFrame);
+      // Flush whatever the last frame did not get to.
+      if (paintedAnswer !== answer.length) paintAnswer();
+      if (thoughts && paintedThoughts !== thoughts.length) paintThinking();
       if (working.isConnected) working.remove();
       if (!answer && !body.innerHTML) body.innerHTML = '<div class="err">no reply</div>';
       busy = false;
@@ -311,7 +391,7 @@
       sendBtn.disabled = false;
       sendBtn.textContent = "send";
       promptEl.focus();
-      follow(false);
+      if (gapFromBottom() <= FOLLOW_SLACK) pinToBottom();
     }
   }
 

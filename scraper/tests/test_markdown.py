@@ -19,7 +19,7 @@ REPO = TESTS.parent.parent
 class BrowserScriptsTest(unittest.TestCase):
     """The two DOM-free browser modules are covered by node's own runner."""
 
-    SUITES = ("markdown.test.js", "usage-agg.test.js")
+    SUITES = ("markdown.test.js", "usage-agg.test.js", "play-layout.test.js")
 
     def test_node_suites_pass(self):
         node = shutil.which("node")
@@ -40,7 +40,7 @@ class BrowserScriptsTest(unittest.TestCase):
     def test_assets_are_served(self):
         from gemini_scraper.server import WEB
 
-        for name in ("markdown.js", "usage-agg.js", "dashboard.js", "play.js"):
+        for name in ("markdown.js", "usage-agg.js", "dashboard.js", "play.js", "play.css"):
             with self.subTest(name=name):
                 self.assertTrue((WEB / name).is_file())
 

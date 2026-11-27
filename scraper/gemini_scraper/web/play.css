@@ -421,23 +421,83 @@ body.play-body {
 
 /* ------------------------------------------------------------------ think */
 
+/* The reasoning pane is a block inside the reply it belongs to: it starts
+   where the answer starts, is as wide as the answer, and is as tall as its
+   content. No fixed height, no nested scrollbar -- a token arriving at the
+   bottom can never be clipped by a box edge that is smaller than the text. */
+
 .think {
-  display: none;
-  margin: 0 calc(var(--who-width) + var(--who-gap)) 10px;
-  padding: 6px 0 6px 12px;
+  margin: 0 0 12px;
+  padding: 1px 0 1px 12px;
   border-left: 2px solid var(--line-strong);
   font-family: var(--mono);
   font-size: 0.72rem;
   line-height: 1.6;
   color: var(--dim);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  max-height: 40vh;
-  overflow-y: auto;
+  min-width: 0;
 }
 
-.think.on {
-  display: block;
+.think[hidden] {
+  display: none;
+}
+
+.think-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin-bottom: 4px;
+  font-family: var(--mono);
+  font-size: 0.64rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.think-count {
+  font-size: 0.64rem;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--dim);
+  white-space: nowrap;
+}
+
+.think-toggle {
+  margin-left: auto;
+  flex: none;
+  padding: 2px 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--dim);
+  font: inherit;
+  font-size: 0.64rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+.think-toggle:hover,
+.think-toggle:focus-visible {
+  color: var(--text);
+  border-color: var(--accent-line);
+}
+
+.think-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  max-height: none;
+  overflow: visible;
+}
+
+.think.is-collapsed .think-body {
+  display: none;
+}
+
+.answer {
+  min-width: 0;
 }
 
 .meta {
@@ -612,7 +672,6 @@ body.play-body {
     opacity: 0.75;
   }
 
-  .think,
   .meta {
     margin-left: 0;
   }
