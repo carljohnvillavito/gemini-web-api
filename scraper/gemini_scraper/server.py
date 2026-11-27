@@ -325,7 +325,7 @@ async def v1_claim_key(request) -> JSONResponse:
             "kid": info.kid,
             "display": info.display,
             "device": info.device,
-            "authorized_by": "master" if master_ok else "claim",
+            "authorized_by": "master" if master_ok else ("claim" if locked else "open"),
             "usage_endpoint": "/v1/usage",
             "note": "store this in the browser; it is not recoverable from the server",
         }
