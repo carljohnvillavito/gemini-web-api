@@ -1,0 +1,12 @@
+data: {"identifiers":{"conversationId":"c_1a2b3c4d5e6f7a8b","requestId":"r_1a2b3c4d5e6f7a8b"},"modelResponses":[{"responseId":"rc_1a2b3c4d5e6f7a8b","textResponse":{"text":"Hello from the **web** build."},"completeness":{"state":"STATE_PARTIAL"},"detectedLanguage":"en"}],"isFinalResponse":false,"usedTokenStreaming":true}
+
+data: {"identifiers":{"conversationId":"c_1a2b3c4d5e6f7a8b","requestId":"r_1a2b3c4d5e6f7a8b"},"modelResponses":[{"responseId":"rc_1a2b3c4d5e6f7a8b","textResponse":{"text":"Hello from the **web** build.\n\n```python\nprint(1)\n```"},"completeness":{"state":"STATE_PARTIAL"},"detectedLanguage":"en"}],"isFinalResponse":false,"usedTokenStreaming":true}
+
+data: {"identifiers":{"conversationId":"c_1a2b3c4d5e6f7a8b","requestId":"r_1a2b3c4d5e6f7a8b"},"modelResponses":[{"responseId":"rc_1a2b3c4d5e6f7a8b","textResponse":{"text":"Hello from the **web** build.\n\n```python\nprint(1)\n```\n\nDone."},"completeness":{"state":"STATE_COMPLETE"},"detectedLanguage":"en"}],"isFinalResponse":true,"usedTokenStreaming":true}
+
+data: {"identifiers":{"conversationId":"c_1a2b3c4d5e6f7a8b","requestId":"r_1a2b3c4d5e6f7a8b"},"titleResponse":{"title":"Greeting"}}
+
+data: {"identifiers":{"conversationId":"c_1a2b3c4d5e6f7a8b","requestId":"r_1a2b3c4d5e6f7a8b"},"historyVersion":"AwAAAAAAAAAQANM7mBjXKZT5CXrkIBo"}
+
+data: {"identifiers":{"conversationId":"c_1a2b3c4d5e6f7a8b","requestId":"r_1a2b3c4d5e6f7a8b"},"conversationContinuationIdentifiers":{"conversationId":"c_1a2b3c4d5e6f7a8b","sessionContinuationToken":""},"disconnectResponse":{}}
+

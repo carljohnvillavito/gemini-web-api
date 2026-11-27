@@ -1,0 +1,23 @@
+# secrets
+.env
+.env.*
+!.env.example
+cookies.json
+*.cookies.txt
+.vercel
+
+# python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# node
+node_modules/
+npm-debug.log*
+
+# local scratch
+*.log
+/tmp/
+design-system/

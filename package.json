@@ -1,0 +1,37 @@
+{
+  "name": "gemini-web-api",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Scrape the Gemini web chat over plain HTTP and expose it as a local API plus CLI",
+  "type": "module",
+  "bin": {
+    "gemini": "./bin/gemini.js"
+  },
+  "engines": {
+    "node": ">=18.17"
+  },
+  "files": [
+    "bin",
+    "src",
+    "scraper"
+  ],
+  "scripts": {
+    "login": "node bin/gemini.js login",
+    "doctor": "node bin/gemini.js doctor",
+    "chat": "node bin/gemini.js chat",
+    "ask": "node bin/gemini.js ask",
+    "serve": "cd scraper && python3 -m gemini_scraper.server",
+    "gateway": "node bin/gemini.js gateway",
+    "test": "node --test test/*.test.js",
+    "test:py": "python3 scraper/tests/test_parser.py"
+  },
+  "keywords": [
+    "gemini",
+    "scraper",
+    "batchexecute",
+    "reverse-engineering",
+    "cli",
+    "termux"
+  ],
+  "license": "MIT"
+}

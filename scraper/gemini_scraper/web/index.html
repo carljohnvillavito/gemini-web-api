@@ -1,0 +1,633 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#020617">
+<title>gemini-web-api — Gemini web chat as a clean HTTP API</title>
+<meta name="description" content="Self-hosted HTTP API for Gemini's web chat. No official API key, no browser automation: signed upstream requests, a five-key response envelope, SSE streaming, and an environment-only session jar.">
+<meta property="og:title" content="gemini-web-api">
+<meta property="og:description" content="Gemini web chat as a clean HTTP API. Plain HTTP, cookie session, five-key envelope, SSE streaming.">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23020617'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%2322c55e'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<svg width="0" height="0" aria-hidden="true" focusable="false" class="sprite">
+  <symbol id="i-bolt" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4.5 13.5H11l-1 8.5 8.5-11.5H12l1-8.5Z"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.3 7.5 9.5 4.3-1.2 7.5-4.9 7.5-9.5V6L12 3Z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="m7.5 9 3 3-3 3M13 15h4"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="m11 12 8-8M17 6l2 2M15 8l2 2"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="10" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="m4 18 5-5 4 4 3-3 4 4"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6V3Z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.7 3.8 9S14.5 18.4 12 21c-2.5-2.6-3.8-5.7-3.8-9S9.5 5.6 12 3Z"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h7"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12.5 5 5L20 6.5"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M9 7h8v8"/></symbol>
+  <symbol id="i-github" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.9-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.89 1.52 2.34 1.08 2.91.83.09-.65.35-1.08.63-1.33-2.22-.25-4.56-1.11-4.56-4.95 0-1.1.39-1.99 1.03-2.69-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.02a9.5 9.5 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.38.2 2.4.1 2.65.64.7 1.03 1.59 1.03 2.69 0 3.85-2.35 4.7-4.58 4.94.36.31.68.92.68 1.86v2.75c0 .26.18.58.69.48A10 10 0 0 0 12 2Z"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2.5 20h19L12 3Z"/><path d="M12 9v5M12 17.5h.01"/></symbol>
+  <symbol id="i-db" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></symbol>
+</svg>
+
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="#top" aria-label="gemini-web-api home">
+      <span class="brand-mark"><svg aria-hidden="true"><use href="#i-bolt"/></svg></span>
+      <span class="brand-name">gemini-web-api</span>
+      <span class="brand-tag">v1.0.0</span>
+    </a>
+
+    <nav class="nav" id="nav" aria-label="Sections">
+      <a href="#overview">Overview</a>
+      <a href="#quickstart">Quickstart</a>
+      <a href="#api">API</a>
+      <a href="#tools">Tools</a>
+      <a href="#security">Security</a>
+      <a href="#deploy">Deploy</a>
+    </nav>
+
+    <div class="header-actions">
+      <a class="btn btn-ghost btn-sm" href="https://github.com/emeraldgod3v3/gemini-web-api" rel="noreferrer">
+        <svg aria-hidden="true"><use href="#i-github"/></svg><span>GitHub</span>
+      </a>
+      <a class="btn btn-primary btn-sm" href="/play">
+        <span>Playground</span><svg aria-hidden="true"><use href="#i-arrow"/></svg>
+      </a>
+      <button class="nav-toggle" id="navToggle" type="button" aria-expanded="false" aria-controls="nav" aria-label="Toggle navigation">
+        <svg aria-hidden="true"><use href="#i-menu"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+  <div id="top"></div>
+
+  <section class="hero">
+    <div class="wrap hero-grid">
+      <div>
+        <span class="eyebrow"><span class="pulse" aria-hidden="true"></span> self-hosted · no official API key</span>
+        <h1>Gemini's web chat,<br><span class="grad">as a clean HTTP API.</span></h1>
+        <p class="lede">
+          Plain HTTP against <code>gemini.google.com</code> — signed <code>SAPISIDHASH</code> requests,
+          no browser automation, no Selenium. One cookie jar, one five-key envelope,
+          and a streaming endpoint that speaks the same contract.
+        </p>
+
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="#quickstart">
+            <svg aria-hidden="true"><use href="#i-terminal"/></svg> Quickstart
+          </a>
+          <a class="btn btn-ghost" href="#api">
+            <svg aria-hidden="true"><use href="#i-layers"/></svg> API reference
+          </a>
+        </div>
+
+        <div class="hero-status" aria-live="polite">
+          <span class="status-dot is-wait" id="statusDot"></span>
+          <span id="statusText">checking engine…</span>
+          <span class="status-sep" aria-hidden="true">|</span>
+          <span>cookies <strong id="statusCookies">—</strong></span>
+          <span class="status-sep" aria-hidden="true">|</span>
+          <span>gate <strong id="statusGate">—</strong></span>
+          <span class="status-sep" aria-hidden="true">|</span>
+          <span>ping <strong id="statusPing">—</strong></span>
+        </div>
+      </div>
+
+      <div class="terminal" aria-label="Example request">
+        <div class="terminal-bar">
+          <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span class="terminal-title">curl</span>
+        </div>
+        <div class="terminal-body">
+<pre><code><span class="tok-dim">$</span> <span class="tok-key">curl</span> -sG <span class="tok-str">"https://bilyabits-gemini.vercel.app/v1/chat"</span> \
+    <span class="tok-flag">-H</span> <span class="tok-str">"authorization: Bearer $GEMINI_API_KEY"</span> \
+    <span class="tok-flag">--data-urlencode</span> <span class="tok-str">"ask=Explain SAPISIDHASH in one line"</span> \
+    <span class="tok-flag">--data-urlencode</span> <span class="tok-str">"tools=search"</span> \
+    <span class="tok-flag">--data-urlencode</span> <span class="tok-str">"think=true"</span>
+
+<span class="tok-dim">{</span>
+  <span class="tok-key">"user"</span>: <span class="tok-str">"Explain SAPISIDHASH in one line"</span>,
+  <span class="tok-key">"thinking"</span>: { <span class="tok-key">"status"</span>: true, <span class="tok-key">"data"</span>: { <span class="tok-key">"thought_process"</span>: <span class="tok-str">"…"</span> } },
+  <span class="tok-key">"output"</span>: <span class="tok-str">"A SHA-1 of timestamp + IP + SAPISID…"</span>,
+  <span class="tok-key">"tokens"</span>: 128,
+  <span class="tok-key">"conversationId"</span>: <span class="tok-str">"c_1a2b3c4d5e6f"</span>
+<span class="tok-dim">}</span></code></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="overview">
+    <div class="wrap">
+      <div class="section-head">
+        <span class="kicker">01 — what it is</span>
+        <h2>One session, four surfaces, zero browser processes.</h2>
+        <p>
+          The engine talks to the same StreamGenerate endpoint the web app uses, and every
+          surface — HTTP JSON, SSE, the Node CLI, the Python harness, the OpenAI shim — returns
+          the identical envelope. Same fields, same names, same meaning.
+        </p>
+      </div>
+
+      <div class="grid grid-3">
+        <article class="card">
+          <span class="card-icon"><svg aria-hidden="true"><use href="#i-terminal"/></svg></span>
+          <h3>Plain HTTP, no Playwright</h3>
+          <p>Signed requests over <code>httpx</code>. No headless browser, no DOM, no 200 MB of Chromium on a phone.</p>
+        </article>
+        <article class="card">
+          <span class="card-icon"><svg aria-hidden="true"><use href="#i-layers"/></svg></span>
+          <h3>One envelope everywhere</h3>
+          <p><code>user</code>, <code>thinking</code>, <code>output</code>, <code>tokens</code>, <code>conversationId</code> — fixed, documented, tested.</p>
+        </article>
+        <article class="card">
+          <span class="card-icon"><svg aria-hidden="true"><use href="#i-bolt"/></svg></span>
+          <h3>Streaming that matches</h3>
+          <p>SSE frames for reasoning and answer text, then a <code>done</code> frame carrying the full envelope.</p>
+        </article>
+        <article class="card">
+          <span class="card-icon"><svg aria-hidden="true"><use href="#i-search"/></svg></span>
+          <h3>Grounding and deep research</h3>
+          <p><code>tools=search</code> for current results, <code>deepsearch</code> for a multi-source cited report.</p>
+        </article>
+        <article class="card">
+          <span class="card-icon"><svg aria-hidden="true"><use href="#i-image"/></svg></span>
+          <h3>Generated images</h3>
+          <p><code>tools=image</code> appends the signed <code>googleusercontent</code> URL to <code>output</code> as markdown.</p>
+        </article>
+        <article class="card">
+          <span class="card-icon"><svg aria-hidden="true"><use href="#i-lock"/></svg></span>
+          <h3>Environment-only secrets</h3>
+          <p>The cookie jar is one base64 env var. No file writes, no volume, no secret in the repo or the image.</p>
+        </article>
+      </div>
+
+      <div class="note accent">
+        <svg aria-hidden="true"><use href="#i-shield"/></svg>
+        <div>
+          <strong>Hostile-by-default hosting.</strong> On Vercel the bearer gate is on automatically,
+          <code>/v1/raw</code> is off, CORS is closed, and a missing <code>GEMINI_API_KEY</code>
+          fails closed with <code>503</code> instead of serving an open proxy to your Google account.
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="quickstart">
+    <div class="wrap">
+      <div class="section-head">
+        <span class="kicker">02 — quickstart</span>
+        <h2>Four commands to a first answer.</h2>
+        <p>Local engine on one side, your client on the other. The hosted variant only adds an API key.</p>
+      </div>
+
+      <div class="tabs" role="tablist" aria-label="Quickstart examples">
+        <button role="tab" id="tab-curl" aria-controls="panel-curl" aria-selected="true">curl</button>
+        <button role="tab" id="tab-node" aria-controls="panel-node" aria-selected="false" tabindex="-1">node cli</button>
+        <button role="tab" id="tab-python" aria-controls="panel-python" aria-selected="false" tabindex="-1">python</button>
+        <button role="tab" id="tab-js" aria-controls="panel-js" aria-selected="false" tabindex="-1">javascript</button>
+      </div>
+
+      <div class="tabpanel" id="panel-curl" role="tabpanel" aria-labelledby="tab-curl">
+        <div class="code">
+          <div class="code-head">
+            <span class="code-label">shell</span>
+            <button class="copy" type="button" data-copy="code-quick-curl"><svg aria-hidden="true"><use href="#i-copy"/></svg><span>copy</span></button>
+          </div>
+<pre><code id="code-quick-curl"># 1. put the session jar in one env var (browser-extension JSON works as-is)
+export GEMINI_COOKIES_B64="$(base64 -w0 cookies.json)"
+
+# 2. run the engine
+cd scraper &amp;&amp; python3 -m gemini_scraper.server
+
+# 3. ask
+curl -sG http://127.0.0.1:8787/v1/chat \
+  --data-urlencode "ask=What changed in the Gemini web app this week?" \
+  --data-urlencode "tools=search" \
+  --data-urlencode "think=true" | jq</code></pre>
+        </div>
+      </div>
+
+      <div class="tabpanel" id="panel-node" role="tabpanel" aria-labelledby="tab-node" hidden>
+        <div class="code">
+          <div class="code-head">
+            <span class="code-label">node</span>
+            <button class="copy" type="button" data-copy="code-quick-node"><svg aria-hidden="true"><use href="#i-copy"/></svg><span>copy</span></button>
+          </div>
+<pre><code id="code-quick-node"># one-shot
+node bin/gemini.js ask --think --tools search,canvas \
+  "Summarise the HTTP request signing used here"
+
+# continue the same thread
+node bin/gemini.js ask --id c_1a2b3c4d5e6f "and the failure mode?"
+
+# interactive
+node bin/gemini.js chat --id c_1a2b3c4d5e6f
+
+# machine-readable envelope
+node bin/gemini.js ask --json "ping"</code></pre>
+        </div>
+      </div>
+
+      <div class="tabpanel" id="panel-python" role="tabpanel" aria-labelledby="tab-python" hidden>
+        <div class="code">
+          <div class="code-head">
+            <span class="code-label">python</span>
+            <button class="copy" type="button" data-copy="code-quick-python"><svg aria-hidden="true"><use href="#i-copy"/></svg><span>copy</span></button>
+          </div>
+<pre><code id="code-quick-python">from gemini_scraper import GeminiWebClient
+
+async with GeminiWebClient.from_config() as client:
+    reply = await client.generate("Explain the JSPB body in two lines")
+    print(reply.text)
+    print(reply.chat.cid, reply.chat.rid)   # continue with both ids</code></pre>
+        </div>
+      </div>
+
+      <div class="tabpanel" id="panel-js" role="tabpanel" aria-labelledby="tab-js" hidden>
+        <div class="code">
+          <div class="code-head">
+            <span class="code-label">javascript</span>
+            <button class="copy" type="button" data-copy="code-quick-js"><svg aria-hidden="true"><use href="#i-copy"/></svg><span>copy</span></button>
+          </div>
+<pre><code id="code-quick-js">const res = await fetch(
+  "https://bilyabits-gemini.vercel.app/v1/chat?" +
+    new URLSearchParams({ ask: "ping", think: "true" }),
+  { headers: { authorization: `Bearer ${process.env.GEMINI_API_KEY}` } }
+);
+
+const { output, thinking, tokens, conversationId } = await res.json();</code></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="api">
+    <div class="wrap">
+      <div class="section-head">
+        <span class="kicker">03 — api reference</span>
+        <h2>Two verbs, five parameters, one envelope.</h2>
+        <p>GET and POST accept the same names; a JSON body wins over the query string when both are present.</p>
+      </div>
+
+      <h3>Routes</h3>
+      <div class="table-wrap mb-6">
+        <table>
+          <thead><tr><th>Method</th><th>Path</th><th>Returns</th><th>Notes</th></tr></thead>
+          <tbody>
+            <tr><td><code>GET</code> <code>POST</code></td><td><code>/v1/chat</code></td><td>JSON envelope</td><td>Alias: <code>/v1/ask</code></td></tr>
+            <tr><td><code>GET</code> <code>POST</code></td><td><code>/v1/chat/stream</code></td><td><code>text/event-stream</code></td><td>Alias: <code>/v1/stream</code></td></tr>
+            <tr><td><code>POST</code></td><td><code>/v1/chat/completions</code></td><td>OpenAI shape</td><td><code>stream: true</code> supported</td></tr>
+            <tr><td><code>GET</code></td><td><code>/v1/models</code></td><td>Model list</td><td>Two aliases, one upstream</td></tr>
+            <tr><td><code>GET</code></td><td><code>/v1/config</code></td><td>Non-secret config</td><td>Tools, gate state, limits</td></tr>
+            <tr><td><code>GET</code></td><td><code>/v1/raw</code></td><td>Upstream body</td><td>Hosted runs return <code>404</code></td></tr>
+            <tr><td><code>GET</code></td><td><code>/health</code></td><td>Liveness</td><td>Never 500s, no secrets</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Parameters</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Name</th><th>Required</th><th>Type</th><th>What it does</th></tr></thead>
+          <tbody>
+            <tr><td><code>ask</code></td><td>yes</td><td>string</td><td>The prompt. Aliases: <code>prompt</code>, <code>message</code>, <code>input</code>.</td></tr>
+            <tr><td><code>system</code></td><td>no</td><td>string</td><td>Behaviour directive prepended to the prompt.</td></tr>
+            <tr><td><code>id</code></td><td>no</td><td>string</td><td><code>c_…</code> or <code>c_…:r_…</code>. The pair survives a stateless restart.</td></tr>
+            <tr><td><code>think</code></td><td>no</td><td>bool</td><td><code>true</code> asks for a reasoning pass; default <code>false</code>.</td></tr>
+            <tr><td><code>tools</code></td><td>no</td><td>csv</td><td>Any of <code>search</code>, <code>image</code>, <code>canvas</code>, <code>deepsearch</code>.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="note">
+        <svg aria-hidden="true"><use href="#i-alert"/></svg>
+        <div>
+          <strong>Tools are prompt-level, not wire-level.</strong> The client bundle exposes no per-tool
+          request enum, so each name adds one labelled instruction line. The upstream call is unchanged —
+          which also means an unsupported tool cannot silently "work".
+        </div>
+      </div>
+
+      <h3 class="mt-7">Request builder</h3>
+      <div class="builder">
+        <form class="panel" id="builderForm">
+          <label class="field">
+            <span>ask</span>
+            <textarea id="bAsk" rows="3">Summarise the request signing in two sentences.</textarea>
+          </label>
+          <label class="field">
+            <span>system (optional)</span>
+            <input id="bSystem" type="text" placeholder="answer in British English">
+          </label>
+          <div class="checks" role="group" aria-label="Tools">
+            <label class="check"><input type="checkbox" id="bSearch" checked> search</label>
+            <label class="check"><input type="checkbox" id="bImage"> image</label>
+            <label class="check"><input type="checkbox" id="bCanvas"> canvas</label>
+            <label class="check"><input type="checkbox" id="bDeep"> deepsearch</label>
+            <label class="check"><input type="checkbox" id="bThink" checked> think</label>
+          </div>
+          <label class="field">
+            <span>id (optional)</span>
+            <input id="bId" type="text" placeholder="c_1a2b3c4d5e6f">
+          </label>
+          <p class="footer-note m-0">Updates as you type. Copy is a live cURL command.</p>
+        </form>
+
+        <div class="code">
+          <div class="code-head">
+            <span class="code-label">generated</span>
+            <button class="copy" type="button" data-copy="code-builder"><svg aria-hidden="true"><use href="#i-copy"/></svg><span>copy</span></button>
+          </div>
+<pre class="code-tall"><code id="code-builder">curl -sG "https://bilyabits-gemini.vercel.app/v1/chat" \
+  -H "authorization: Bearer $GEMINI_API_KEY" \
+  --data-urlencode "ask=Summarise the request signing in two sentences." \
+  --data-urlencode "tools=search" \
+  --data-urlencode "think=true"</code></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="envelope">
+    <div class="wrap">
+      <div class="section-head">
+        <span class="kicker">04 — contract</span>
+        <h2>The envelope is the API.</h2>
+        <p>
+          Exactly five keys. <code>thinking.status</code> reports whether reasoning text actually came
+          back — not whether you asked for it — and <code>thinking.data</code> is <code>{}</code> when it
+          is false.
+        </p>
+      </div>
+
+      <div class="grid grid-2">
+        <div class="code">
+          <div class="code-head">
+            <span class="code-label">json</span>
+            <button class="copy" type="button" data-copy="code-envelope"><svg aria-hidden="true"><use href="#i-copy"/></svg><span>copy</span></button>
+          </div>
+<pre><code id="code-envelope">{
+  "user": "Explain the JSPB body",
+  "thinking": {
+    "status": true,
+    "data": { "thought_process": "The body is …" }
+  },
+  "output": "It is a positional protobuf array …",
+  "tokens": 128,
+  "conversationId": "c_1a2b3c4d5e6f"
+}</code></pre>
+        </div>
+
+        <div class="panel">
+          <ul class="list-check">
+            <li><svg aria-hidden="true"><use href="#i-check"/></svg><div><strong>user</strong> — the prompt as you sent it, never the composed directive.</div></li>
+            <li><svg aria-hidden="true"><use href="#i-check"/></svg><div><strong>thinking.status</strong> — derived from the reply, so a silent model means <code>false</code>.</div></li>
+            <li><svg aria-hidden="true"><use href="#i-check"/></svg><div><strong>output</strong> — answer text, with generated image URLs appended as markdown.</div></li>
+            <li><svg aria-hidden="true"><use href="#i-check"/></svg><div><strong>tokens</strong> — an estimate (characters ÷ 4); the stream carries no usage metadata.</div></li>
+            <li><svg aria-hidden="true"><use href="#i-check"/></svg><div><strong>conversationId</strong> — <code>null</code> only when upstream returned no identifiers.</div></li>
+          </ul>
+        </div>
+      </div>
+
+      <h3 class="mt-7">Streaming frames</h3>
+      <div class="code">
+        <div class="code-head">
+          <span class="code-label">text/event-stream</span>
+          <button class="copy" type="button" data-copy="code-frames"><svg aria-hidden="true"><use href="#i-copy"/></svg><span>copy</span></button>
+        </div>
+<pre><code id="code-frames">data: {"event":"start","think":true,"tools":["search"]}
+data: {"thinking_delta":"Looking at the signing step …"}
+data: {"delta":"The signature is a SHA-1 hash "}
+data: {"delta":"of timestamp + IP + SAPISID."}
+data: {"event":"done","user":"…","thinking":{…},"output":"…","tokens":42,"conversationId":"c_…","requestId":"r_…","chunks":9}
+data: [DONE]</code></pre>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="tools">
+    <div class="wrap">
+      <div class="section-head">
+        <span class="kicker">05 — tools</span>
+        <h2>Four knobs, measured against a live session.</h2>
+        <p>Each one only changes what the prompt asks for. What comes back is documented here, not hoped for.</p>
+      </div>
+
+      <div class="grid grid-2">
+        <article class="card">
+          <span class="card-icon"><svg aria-hidden="true"><use href="#i-search"/></svg></span>
+          <h3><code>search</code> — grounded answers</h3>
+          <p>Current results with citations. Sources arrive in the raw event's <code>globalSources</code>; the envelope keeps the prose.</p>
+        </article>
+        <article class="card">
+          <span class="card-icon"><svg aria-hidden="true"><use href="#i-globe"/></svg></span>
+          <h3><code>deepsearch</code> — cited report</h3>
+          <p>Multi-source research written as a report. Slower than <code>search</code>; same envelope.</p>
+        </article>
+        <article class="card">
+          <span class="card-icon"><svg aria-hidden="true"><use href="#i-image"/></svg></span>
+          <h3><code>image</code> — real URL</h3>
+          <p>A signed <code>lh3.googleusercontent.com/gg-dl/…</code> URL appended to <code>output</code> as <code>![](url)</code>. It renders in a signed-in browser; a bare HTTP fetch ends at a CDN <code>403</code>.</p>
+        </article>
+        <article class="card">
+          <span class="card-icon"><svg aria-hidden="true"><use href="#i-doc"/></svg></span>
+          <h3><code>canvas</code> — document text</h3>
+          <p>A self-contained document in prose. No attachment, no file to download.</p>
+        </article>
+      </div>
+
+      <div class="note">
+        <svg aria-hidden="true"><use href="#i-alert"/></svg>
+        <div>
+          <strong><code>music</code> was removed.</strong> Four live calls — with the mode, without it,
+          and asking outright for an MP3 link — returned text only: zero audio markers, zero audio
+          attachments, zero URLs. <code>tools=music</code> now fails validation with <code>400 ToolError</code>.
+          A knob that cannot produce its artifact is not shipped.
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="security">
+    <div class="wrap">
+      <div class="section-head">
+        <span class="kicker">06 — security</span>
+        <h2>Built to be reachable from the internet.</h2>
+        <p>
+          This is a proxy to a real Google session. Treated accordingly: the secret lives in the
+          environment, the gate fails closed, and every response is hardened.
+        </p>
+      </div>
+
+      <div class="grid grid-3">
+        <article class="card">
+          <span class="card-icon"><svg aria-hidden="true"><use href="#i-db"/></svg></span>
+          <h3>Jar in one variable</h3>
+          <p><code>GEMINI_COOKIES_B64</code> holds the whole cookie JSON, base64-encoded. No file, no volume, no disk write — rotation stays in memory.</p>
+        </article>
+        <article class="card">
+          <span class="card-icon"><svg aria-hidden="true"><use href="#i-key"/></svg></span>
+          <h3>Bearer gate, constant time</h3>
+          <p><code>GEMINI_API_KEY</code> compared with <code>hmac.compare_digest</code>. Missing key on a hosted runtime is <code>503</code>, not an open door.</p>
+        </article>
+        <article class="card">
+          <span class="card-icon"><svg aria-hidden="true"><use href="#i-shield"/></svg></span>
+          <h3>Hardened headers</h3>
+          <p><code>nosniff</code>, <code>DENY</code> framing, <code>no-referrer</code>, a strict CSP with no inline script, and HSTS behind TLS.</p>
+        </article>
+        <article class="card">
+          <span class="card-icon"><svg aria-hidden="true"><use href="#i-bolt"/></svg></span>
+          <h3>Bounded requests</h3>
+          <p>30 requests/minute per client by default, 64 KiB body ceiling, method allowlist, and no request body echoed into logs.</p>
+        </article>
+        <article class="card">
+          <span class="card-icon"><svg aria-hidden="true"><use href="#i-lock"/></svg></span>
+          <h3>No diagnostics leak</h3>
+          <p><code>/health</code> returns booleans, a version and a build label. The cookie path, the jar and the upstream key never appear.</p>
+        </article>
+        <article class="card">
+          <span class="card-icon"><svg aria-hidden="true"><use href="#i-server"/></svg></span>
+          <h3>Raw body off</h3>
+          <p><code>/v1/raw</code> exposes upstream internals, so hosted deployments answer <code>404</code> unless explicitly enabled.</p>
+        </article>
+      </div>
+
+      <h3 class="mt-7">Environment</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Variable</th><th>Default</th><th>Purpose</th></tr></thead>
+          <tbody>
+            <tr><td><code>GEMINI_COOKIES_B64</code></td><td>—</td><td>Base64 session jar. Required on hosted runs.</td></tr>
+            <tr><td><code>GEMINI_API_KEY</code></td><td>—</td><td>Bearer secret. Generated with <code>openssl rand -hex 32</code>.</td></tr>
+            <tr><td><code>GEMINI_REQUIRE_KEY</code></td><td>hosted: on</td><td>Force the gate either way.</td></tr>
+            <tr><td><code>GEMINI_ALLOWED_ORIGINS</code></td><td>none</td><td>Comma-separated CORS allowlist.</td></tr>
+            <tr><td><code>GEMINI_RATE_LIMIT</code></td><td>hosted: 30</td><td>Requests per minute per client.</td></tr>
+            <tr><td><code>GEMINI_MAX_BODY</code></td><td>65536</td><td>Body ceiling in bytes.</td></tr>
+            <tr><td><code>GEMINI_ENABLE_RAW</code></td><td>hosted: off</td><td>Expose <code>/v1/raw</code>.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="deploy">
+    <div class="wrap">
+      <div class="section-head">
+        <span class="kicker">07 — deploy</span>
+        <h2>Vercel, in three steps.</h2>
+        <p>A Python function wraps the same ASGI app; <code>vercel.json</code> routes every path into it.</p>
+      </div>
+
+      <ol class="steps">
+        <li>
+          <h3>Import the repo</h3>
+          <p>Point Vercel at <code>emeraldgod3v3/gemini-web-api</code>. No framework preset, no build command — the function in <code>api/index.py</code> is the entry point.</p>
+        </li>
+        <li>
+          <h3>Set the secrets</h3>
+          <p><code>GEMINI_COOKIES_B64</code> and <code>GEMINI_API_KEY</code>, production scope. Nothing else is required; the gate turns itself on.</p>
+        </li>
+        <li>
+          <h3>Deploy</h3>
+          <p><code>vercel --prod</code>. The first cold start scrapes page tokens automatically; warm invocations reuse the session.</p>
+        </li>
+      </ol>
+
+      <div class="code mt-5">
+        <div class="code-head">
+          <span class="code-label">shell</span>
+          <button class="copy" type="button" data-copy="code-deploy"><svg aria-hidden="true"><use href="#i-copy"/></svg><span>copy</span></button>
+        </div>
+<pre><code id="code-deploy"># secrets (never committed)
+export GEMINI_API_KEY="$(openssl rand -hex 32)"
+export GEMINI_COOKIES_B64="$(base64 -w0 cookies.json)"
+
+printf '%s' "$GEMINI_API_KEY"     | vercel env add GEMINI_API_KEY production
+printf '%s' "$GEMINI_COOKIES_B64" | vercel env add GEMINI_COOKIES_B64 production
+
+vercel --prod        # bilyabits-gemini.vercel.app
+
+# verify the gate
+curl -s https://bilyabits-gemini.vercel.app/v1/chat?ask=ping         # 401
+curl -s -H "authorization: Bearer $GEMINI_API_KEY" \
+     "https://bilyabits-gemini.vercel.app/v1/chat?ask=ping"          # 200</code></pre>
+      </div>
+
+      <div class="note accent">
+        <svg aria-hidden="true"><use href="#i-check"/></svg>
+        <div>
+          <strong>Stateless continuation.</strong> A serverless instance keeps its own conversation map,
+          so pass the pair <code>id=c_…:r_…</code> when you need a thread to survive a cold start. The
+          engine also echoes <code>x-gemini-request-id</code> on every JSON reply.
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="errors">
+    <div class="wrap">
+      <div class="section-head">
+        <span class="kicker">08 — failure map</span>
+        <h2>When it breaks, it says which part.</h2>
+        <p>Every error is a JSON object with <code>error.type</code> and <code>error.message</code>.</p>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Status</th><th>Type</th><th>Meaning</th><th>Fix</th></tr></thead>
+          <tbody>
+            <tr><td class="t-bad">401</td><td><code>Unauthorized</code></td><td>Missing or wrong bearer token.</td><td>Send <code>authorization: Bearer …</code>.</td></tr>
+            <tr><td class="t-warn">400</td><td><code>ToolError</code></td><td>Unknown tool name.</td><td>Use <code>search, image, canvas, deepsearch</code>.</td></tr>
+            <tr><td class="t-warn">400</td><td><code>ValueError</code></td><td>Missing <code>ask</code>, bad JSON or oversized body.</td><td>Check the parameter names.</td></tr>
+            <tr><td class="t-warn">404</td><td><code>NotFound</code></td><td><code>/v1/raw</code> disabled on this deployment.</td><td>Toggle <code>GEMINI_ENABLE_RAW</code>.</td></tr>
+            <tr><td class="t-warn">413</td><td><code>ValueError</code></td><td>Body over the ceiling.</td><td>Raise <code>GEMINI_MAX_BODY</code>.</td></tr>
+            <tr><td class="t-warn">429</td><td><code>RateLimited</code></td><td>Per-client window exhausted.</td><td>Honour <code>retry-after</code>.</td></tr>
+            <tr><td class="t-bad">502</td><td><code>UpstreamError</code></td><td>Gemini refused the call.</td><td>Read <code>upstream_head</code> for the reason.</td></tr>
+            <tr><td class="t-bad">503</td><td><code>NotConfigured</code></td><td>Gate on, key absent.</td><td>Set <code>GEMINI_API_KEY</code>.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="pill-row">
+        <span class="pill"><b>Python</b> 3.11+</span>
+        <span class="pill"><b>Starlette</b> ASGI</span>
+        <span class="pill"><b>httpx</b> transport</span>
+        <span class="pill"><b>Node</b> 18+</span>
+        <span class="pill"><b>Tests</b> 31 parser · 32 contract · 7 node</span>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <div class="footer-grid">
+      <div>
+        <strong>gemini-web-api</strong><br>
+        <span>Self-hosted. No official upstream key. No browser.</span>
+      </div>
+      <div class="footer-links">
+        <a href="/play">Playground</a>
+        <a href="/health">Health</a>
+        <a href="/v1/config">Config</a>
+        <a href="https://github.com/emeraldgod3v3/gemini-web-api" rel="noreferrer">Source</a>
+      </div>
+    </div>
+    <p class="footer-note">MIT · built for Termux and serverless · keep the jar in the environment, never in the repo.</p>
+  </div>
+</footer>
+
+<script src="/static/app.js" defer></script>
+</body>
+</html>

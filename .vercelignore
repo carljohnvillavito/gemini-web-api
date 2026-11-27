@@ -1,0 +1,14 @@
+# never ship secrets or local state
+.env
+.env.*
+cookies.json
+*.cookies.txt
+.vercel
+
+# local scratch
+node_modules/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.log
+design-system/
