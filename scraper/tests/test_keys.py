@@ -179,6 +179,37 @@ class KeyCase(unittest.TestCase):
             ok = client.post("/v1/keys/claim", json={"code": "one-time-code", "device": DEVICE})
             self.assertEqual(ok.status_code, 200)
 
+    def test_usage_reports_its_instance(self):
+        token = keys.mint(DEVICE)
+        with self._client() as client:
+            response = client.get("/v1/usage", headers={"authorization": f"Bearer {token}"})
+            self.assertEqual(response.status_code, 200)
+            body = response.json()
+            self.assertEqual(body["instance"], usage.INSTANCE)
+            self.assertEqual(body["usage"]["instance"], usage.INSTANCE)
+            self.assertIn("boot", body)
+
+    def test_usage_is_not_cached(self):
+        token = keys.mint(DEVICE)
+        with self._client() as client:
+            response = client.get("/v1/usage", headers={"authorization": f"Bearer {token}"})
+            self.assertEqual(response.headers.get("cache-control"), "no-store")
+
+    def test_stream_accepts_key_in_query_for_event_source(self):
+        # EventSource cannot set headers, so the two SSE paths take ?key=.
+        token = keys.mint(DEVICE)
+        with self._client() as client:
+            accepted = client.get(f"/v1/stream?ask=ping&key={token}")
+            self.assertNotEqual(accepted.status_code, 401)
+            rejected = client.get("/v1/stream?ask=ping&key=nope")
+            self.assertEqual(rejected.status_code, 401)
+
+    def test_query_key_does_not_open_other_paths(self):
+        token = keys.mint(DEVICE)
+        with self._client() as client:
+            response = client.get(f"/v1/usage?key={token}")
+            self.assertEqual(response.status_code, 401)
+
     # ------------------------------------------------------------- usage
 
     def test_usage_tracker_bounds_and_merges(self):

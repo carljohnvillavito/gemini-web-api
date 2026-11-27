@@ -16,25 +16,33 @@ TESTS = Path(__file__).resolve().parent
 REPO = TESTS.parent.parent
 
 
-class MarkdownRendererTest(unittest.TestCase):
-    def test_node_suite_passes(self):
+class BrowserScriptsTest(unittest.TestCase):
+    """The two DOM-free browser modules are covered by node's own runner."""
+
+    SUITES = ("markdown.test.js", "usage-agg.test.js")
+
+    def test_node_suites_pass(self):
         node = shutil.which("node")
         if node is None:
             self.skipTest("node not installed")
 
-        result = subprocess.run(
-            [node, "--test", str(TESTS / "markdown.test.js")],
-            cwd=REPO,
-            capture_output=True,
-            text=True,
-            timeout=120,
-        )
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for suite in self.SUITES:
+            with self.subTest(suite=suite):
+                result = subprocess.run(
+                    [node, "--test", str(TESTS / suite)],
+                    cwd=REPO,
+                    capture_output=True,
+                    text=True,
+                    timeout=120,
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
-    def test_renderer_is_served(self):
+    def test_assets_are_served(self):
         from gemini_scraper.server import WEB
 
-        self.assertTrue((WEB / "markdown.js").is_file())
+        for name in ("markdown.js", "usage-agg.js", "dashboard.js", "play.js"):
+            with self.subTest(name=name):
+                self.assertTrue((WEB / name).is_file())
 
 
 if __name__ == "__main__":

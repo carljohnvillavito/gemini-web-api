@@ -208,15 +208,23 @@ Routes:
 |---|---|---|
 | GET | `/` | playground UI |
 | GET | `/health` | liveness, cookie/build state — never 500s |
+| GET | `/dashboard` | device key + live usage |
 | GET | `/v1/models`, `/v1/config` | metadata |
-| GET, POST | `/v1/chat`, `/v1/ask` | the envelope above |
+| GET, POST | `/v1/chat`, `/v1/ask` | the envelope above (`?stream=1` returns SSE) |
 | GET, POST | `/v1/chat/stream`, `/v1/stream` | SSE: `thinking_delta`, `delta`, `done` |
+| GET | `/v1/usage` | one snapshot from the instance that answered |
+| GET | `/v1/usage/stream` | SSE, a snapshot every 2s from one pinned instance |
 | POST | `/v1/chat/completions` | OpenAI shim, `stream` supported |
 | GET, POST | `/v1/raw` | upstream body head + structural probe |
 
 POST takes the same fields as a JSON body, so `{"ask":"hi","think":true}` and
 `?ask=hi&think=true` are equivalent. Bad parameters (missing `ask`, unknown
 tool, unreadable boolean) come back as `400` with the reason, never a 500 shell.
+
+Credentials go in `authorization: Bearer <key>` or `x-api-key`. `EventSource`
+cannot set headers, so the three SSE paths — `/v1/stream`, `/v1/chat/stream`,
+`/v1/usage/stream` — also accept `?key=<key>`; every other route is
+header-only, so a key does not end up in proxy logs by accident.
 
 Streaming frames:
 
@@ -313,6 +321,17 @@ switch is an environment variable so the same image runs locally and hosted.
 `GEMINI_HOSTED=1`. On a hosted run the gate defaults **on** and, with no key
 configured, generation routes answer `503 NotConfigured` instead of becoming an
 unauthenticated proxy to the account in the jar.
+
+### Usage across instances
+
+Counters live in process memory, and a serverless deploy runs many processes:
+one warm instance knows about the requests it served, a cold start begins at
+zero. `/v1/usage` therefore returns an `instance` id with every snapshot, and
+the dashboard keeps the newest snapshot per instance id in `localStorage` and
+adds them up. Totals only move forward, and an instance that dies before
+answering a poll is simply never counted — the page says so rather than
+pretending otherwise. While the dashboard is open it holds `/v1/usage/stream`
+so numbers tick within two seconds of a request landing on that instance.
 
 ### Device keys — the dashboard flow
 

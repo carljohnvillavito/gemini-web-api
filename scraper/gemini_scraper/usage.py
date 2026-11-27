@@ -15,9 +15,16 @@ Memory is bounded on both axes: at most :data:`MAX_KIDS` keys, at most
 
 from __future__ import annotations
 
+import secrets
 import time
 from collections import Counter, deque
 from dataclasses import dataclass, field
+
+# Each process is its own bucket. Serverless runs many of them, and the
+# dashboard cannot tell them apart from the numbers alone, so the id travels
+# with every snapshot and the browser sums distinct instances.
+INSTANCE = secrets.token_hex(6)
+BOOT = time.time()
 
 MAX_KIDS = 2048
 MAX_EVENTS = 20
@@ -113,6 +120,7 @@ def snapshot(kid: str | None) -> dict:
             "last_seen": None,
             "recent": [],
             "scope": "instance",
+            "instance": INSTANCE,
         }
     stats = _stats[kid]
     count = stats.requests or 0
@@ -126,4 +134,5 @@ def snapshot(kid: str | None) -> dict:
         "last_seen": round(stats.last_seen, 3) if stats.last_seen else None,
         "recent": list(stats.recent),
         "scope": "instance",
+        "instance": INSTANCE,
     }

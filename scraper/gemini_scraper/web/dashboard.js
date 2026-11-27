@@ -11,6 +11,7 @@
     created: "gwd.created",
     ledger: "gwd.ledger",
     prev: "gwd.prev",
+    instances: "gwd.instances",
   };
 
   const $ = (id) => document.getElementById(id);
@@ -21,7 +22,7 @@
     claimBtn: $("claimBtn"), claimMsg: $("claimMsg"),
     reveal: $("reveal"), revealKey: $("revealKey"), copyReveal: $("copyReveal"),
     copyKey: $("copyKey"), peekKey: $("peekKey"), wipeKey: $("wipeKey"),
-    sReq: $("sReq"), sTok: $("sTok"), sMs: $("sMs"), sErr: $("sErr"),
+    sReq: $("sReq"), sTok: $("sTok"), sMs: $("sMs"), sErr: $("sErr"), instNote: $("instNote"),
     toolsChips: $("toolsChips"),
     ledgerTotals: $("ledgerTotals"), bars: $("bars"), ledgerSince: $("ledgerSince"),
     recentBody: $("recentBody"), auto: $("auto"), refresh: $("refresh"),
@@ -178,6 +179,7 @@
       el.revealKey.textContent = data.key;
       renderKeyState(true);
       pollUsage();
+      startLive();
     } catch {
       el.claimMsg.className = "claim-msg bad";
       el.claimMsg.textContent = "network error";
@@ -198,7 +200,8 @@
   });
   el.wipeKey.addEventListener("click", () => {
     if (!window.confirm("Delete the device key from this browser? The server cannot recover it.")) return;
-    [LS.key, LS.kid, LS.created, LS.prev].forEach(lsDel);
+    stopLive();
+    [LS.key, LS.kid, LS.created, LS.prev, LS.instances].forEach(lsDel);
     el.reveal.hidden = true;
     el.revealKey.textContent = "";
     renderKeyState(null);
@@ -211,6 +214,27 @@
   function authHeaders() {
     const s = keyState();
     return s.key ? { authorization: "Bearer " + s.key } : {};
+  }
+
+  /* Serverless runs a fresh process per cold start and each one keeps its own
+     counters, so a single snapshot only ever describes one instance. The
+     browser keeps the newest snapshot per instance id and adds them up: the
+     totals move as soon as any instance that served traffic answers a poll,
+     and they never go backwards. Instances that die before answering a poll
+     are invisible -- stated on the page, not hidden. */
+  function loadInstances() {
+    try { return JSON.parse(lsGet(LS.instances)) || {}; } catch { return {}; }
+  }
+
+  function saveInstances(store) {
+    lsSet(LS.instances, JSON.stringify(store));
+    return store;
+  }
+
+  function mergeInstance(payload) {
+    const result = window.GWUsage.merge(loadInstances(), payload, Date.now() / 1000);
+    if (result.merged) saveInstances(result.store);
+    return result.agg;
   }
 
   function mergeLedger(snapshot) {
@@ -290,6 +314,9 @@
       el.sMs.textContent = "0";
       el.sErr.textContent = "0";
       el.toolsChips.hidden = true;
+      el.instNote.textContent = keyState().state === "none"
+        ? "generate a key to start counting"
+        : "no instance has reported this key yet";
       el.recentBody.textContent = "";
       const row = el.recentBody.insertRow();
       const cell = row.insertCell();
@@ -297,12 +324,14 @@
       cell.className = "dim";
       cell.textContent = keyState().state === "none"
         ? "generate a key to see usage"
-        : "no requests yet on this instance";
+        : "no requests yet on any instance this browser has seen";
       renderLedger(loadLedger());
       return;
     }
 
-    const { key, usage: stats } = payload;
+    const { key } = payload;
+    const stats = mergeInstance(payload);
+
     el.sReq.textContent = fmt(stats.requests);
     el.sTok.textContent = fmt(stats.tokens);
     el.sErr.textContent = fmt(stats.errors);
@@ -311,6 +340,11 @@
     const unit = document.createElement("small");
     unit.textContent = "ms";
     el.sMs.appendChild(unit);
+
+    const inst = stats.instances;
+    el.instNote.textContent = inst
+      ? `summed across ${inst} server instance${inst === 1 ? "" : "s"} this browser has seen · refreshed ${hhmmss(Date.now() / 1000)}`
+      : "waiting for the first instance snapshot";
 
     const tools = Object.entries(stats.tools || {}).sort(([, a], [, b]) => b - a);
     el.toolsChips.textContent = "";
@@ -326,7 +360,7 @@
       const cell = row.insertCell();
       cell.colSpan = 6;
       cell.className = "dim";
-      cell.textContent = "no requests yet on this instance";
+      cell.textContent = "no requests yet on any instance this browser has seen";
     }
     for (const item of recent.slice(0, 20)) {
       const row = el.recentBody.insertRow();
@@ -343,6 +377,66 @@
     const shown = s.key ? s.key.slice(0, 14) + "…" : "<device key>";
     el.curlSnippet.textContent =
       `curl "${location.origin}/v1/chat?ask=hello" -H "authorization: Bearer ${shown}"`;
+
+    mergeLedger(stats);
+  }
+
+  /* A held SSE connection pins one instance and pushes its counters every 2s,
+     which is what makes the numbers move while a request is still running.
+     Polling stays on underneath at a slower cadence so other instances get
+     discovered too. EventSource cannot set headers, hence ?key=. */
+  let live = null;
+
+  function stopLive() {
+    if (live) {
+      live.close();
+      live = null;
+    }
+  }
+
+  function startLive() {
+    if (!("EventSource" in window)) return false;
+    const s = keyState();
+    if (s.state === "none" || !s.key) return false;
+    stopLive();
+    try {
+      live = new EventSource("/v1/usage/stream?key=" + encodeURIComponent(s.key));
+    } catch {
+      live = null;
+      return false;
+    }
+    live.onmessage = (event) => {
+      let data;
+      try { data = JSON.parse(event.data); } catch { return; }
+      renderUsage(data);
+      setStatus("is-ok", (data.key && data.key.kind === "master" ? "master key" : "device key") + " · live");
+    };
+    live.onerror = () => {
+      stopLive();
+      setStatus("is-wait", "polling");
+    };
+    return true;
+  }
+
+  // Usage changes the moment a request lands on an instance this browser has
+  // already seen, so the dashboard polls fast while it is in front of you and
+  // backs off when the tab is hidden.
+  const POLL_FAST = 8000;
+  const POLL_SLOW = 30000;
+
+  function pollDelay() {
+    if (live) return POLL_SLOW;
+    return document.hidden ? POLL_SLOW : POLL_FAST;
+  }
+
+  function schedulePoll() {
+    if (pollTimer) clearTimeout(pollTimer);
+    pollTimer = null;
+    if (!el.auto.checked) return;
+    pollTimer = setTimeout(async () => {
+      await pollUsage();
+      schedulePoll();
+    }, pollDelay());
   }
 
   async function pollUsage() {
@@ -353,7 +447,10 @@
       return;
     }
     try {
-      const response = await fetch("/v1/usage", { headers: authHeaders() });
+      const response = await fetch("/v1/usage", {
+        headers: Object.assign({ "cache-control": "no-store" }, authHeaders()),
+        cache: "no-store",
+      });
       if (response.status === 401) {
         setStatus("is-bad", "key rejected");
         renderUsage(null);
@@ -363,18 +460,29 @@
       if (!response.ok) throw new Error(String(response.status));
       const data = await response.json();
       renderUsage(data);
-      mergeLedger(data.usage);
       const kind = data.key && data.key.kind;
-      setStatus("is-ok", kind === "master" ? "master key" : "device key · live");
+      setStatus("is-ok", kind === "master" ? "master key · live" : "device key · live");
     } catch {
       setStatus("is-bad", "offline");
     }
   }
 
-  el.refresh.addEventListener("click", pollUsage);
+  el.refresh.addEventListener("click", () => {
+    pollUsage();
+    schedulePoll();
+  });
   el.auto.addEventListener("change", () => {
-    if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
-    if (el.auto.checked) pollTimer = setInterval(pollUsage, 30000);
+    if (el.auto.checked) {
+      pollUsage();
+      schedulePoll();
+    } else if (pollTimer) {
+      clearTimeout(pollTimer);
+      pollTimer = null;
+    }
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) pollUsage();
+    schedulePoll();
   });
   el.copyCurl.addEventListener("click", () => {
     const s = keyState();
@@ -389,5 +497,6 @@
   renderLedger(loadLedger());
   renderUsage(null);
   pollUsage();
-  pollTimer = setInterval(pollUsage, 30000);
+  startLive();
+  schedulePoll();
 })();

@@ -289,16 +289,21 @@ const { output, thinking, tokens, conversationId } = await res.json();</code></p
         <table>
           <thead><tr><th>Method</th><th>Path</th><th>Returns</th><th>Notes</th></tr></thead>
           <tbody>
-            <tr><td><code>GET</code> <code>POST</code></td><td><code>/v1/chat</code></td><td>JSON envelope</td><td>Alias: <code>/v1/ask</code></td></tr>
+            <tr><td><code>GET</code> <code>POST</code></td><td><code>/v1/chat</code></td><td>JSON envelope</td><td>Alias: <code>/v1/ask</code>, <code>?stream=1</code> for SSE</td></tr>
             <tr><td><code>GET</code> <code>POST</code></td><td><code>/v1/chat/stream</code></td><td><code>text/event-stream</code></td><td>Alias: <code>/v1/stream</code></td></tr>
             <tr><td><code>POST</code></td><td><code>/v1/chat/completions</code></td><td>OpenAI shape</td><td><code>stream: true</code> supported</td></tr>
             <tr><td><code>GET</code></td><td><code>/v1/models</code></td><td>Model list</td><td>Two aliases, one upstream</td></tr>
             <tr><td><code>GET</code></td><td><code>/v1/config</code></td><td>Non-secret config</td><td>Tools, gate state, limits</td></tr>
+            <tr><td><code>GET</code></td><td><code>/v1/usage</code></td><td>Usage snapshot</td><td>One instance; <code>/v1/usage/stream</code> pushes every 2s</td></tr>
             <tr><td><code>GET</code></td><td><code>/v1/raw</code></td><td>Upstream body</td><td>Hosted runs return <code>404</code></td></tr>
             <tr><td><code>GET</code></td><td><code>/health</code></td><td>Liveness</td><td>Never 500s, no secrets</td></tr>
           </tbody>
         </table>
       </div>
+
+      <p class="sub">Keys go in <code>authorization: Bearer &lt;key&gt;</code> or <code>x-api-key</code>.
+      <code>EventSource</code> cannot send headers, so the three SSE paths also accept
+      <code>?key=&lt;key&gt;</code>; everything else is header-only.</p>
 
       <h3>Parameters</h3>
       <div class="table-wrap">

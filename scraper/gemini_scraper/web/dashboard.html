@@ -120,11 +120,12 @@
       </div>
 
       <div class="stats" id="stats">
-        <div class="stat"><span class="stat-num" id="sReq">0</span><span class="stat-label">requests · instance</span></div>
-        <div class="stat"><span class="stat-num" id="sTok">0</span><span class="stat-label">tokens · instance</span></div>
+        <div class="stat"><span class="stat-num" id="sReq">0</span><span class="stat-label">requests · all instances</span></div>
+        <div class="stat"><span class="stat-num" id="sTok">0</span><span class="stat-label">tokens · all instances</span></div>
         <div class="stat"><span class="stat-num" id="sMs">0<small>ms</small></span><span class="stat-label">avg latency</span></div>
         <div class="stat"><span class="stat-num" id="sErr">0</span><span class="stat-label">errors</span></div>
       </div>
+      <p class="sub" id="instNote">polling…</p>
 
       <div class="chips" id="toolsChips" hidden></div>
 
@@ -171,6 +172,7 @@
   </footer>
 </main>
 
+<script src="/static/usage-agg.js" defer></script>
 <script src="/static/dashboard.js" defer></script>
 </body>
 </html>

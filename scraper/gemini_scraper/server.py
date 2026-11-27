@@ -31,6 +31,7 @@ import secrets
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import unquote
 
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
@@ -328,7 +329,8 @@ async def v1_claim_key(request) -> JSONResponse:
             "authorized_by": "master" if master_ok else ("claim" if locked else "open"),
             "usage_endpoint": "/v1/usage",
             "note": "store this in the browser; it is not recoverable from the server",
-        }
+        },
+        headers={"cache-control": "no-store"},
     )
 
 
@@ -338,6 +340,8 @@ async def v1_usage(request) -> JSONResponse:
     stats = usage.snapshot(kid)
     return JSONResponse(
         {
+            "instance": usage.INSTANCE,
+            "boot": round(usage.BOOT, 3),
             "key": {
                 "kid": kid,
                 "display": getattr(identity, "display", None),
@@ -350,7 +354,51 @@ async def v1_usage(request) -> JSONResponse:
                 "max_body_bytes": security.max_body_bytes(),
                 "raw_enabled": security.raw_enabled(),
             },
-        }
+        },
+        # A cached snapshot would freeze the dashboard on a stale instance.
+        headers={"cache-control": "no-store"},
+    )
+
+
+async def v1_usage_stream(request) -> StreamingResponse:
+    """Push this instance's usage every 2s so the dashboard moves live.
+
+    A poll only samples whichever instance answers it; a held stream pins one
+    instance and shows its counters as they change. The connection closes after
+    ~55s (Vercel caps a function at 60s) and the browser reconnects on its own,
+    which also re-discovers the instance it lands on.
+    """
+    kid = _kid(request)
+    identity = getattr(request.state, "gemini_identity", None)
+    key_block = {
+        "kid": kid,
+        "display": getattr(identity, "display", None),
+        "device": getattr(identity, "device", None),
+        "kind": "master" if kid == "master" else ("open" if kid is None else "device"),
+    }
+
+    async def body():
+        deadline = time.time() + 55.0
+        yield b"retry: 2000\n\n"
+        while time.time() < deadline:
+            payload = {
+                "instance": usage.INSTANCE,
+                "boot": round(usage.BOOT, 3),
+                "key": key_block,
+                "usage": usage.snapshot(kid),
+            }
+            yield f"data: {json.dumps(payload)}\n\n".encode()
+            await asyncio.sleep(2.0)
+        yield b"event: end\ndata: {}\n\n"
+
+    return StreamingResponse(
+        body(),
+        media_type="text/event-stream",
+        headers={
+            "cache-control": "no-cache, no-transform",
+            "connection": "keep-alive",
+            "x-accel-buffering": "no",
+        },
     )
 
 
@@ -417,7 +465,11 @@ async def v1_models(_request) -> JSONResponse:
     )
 
 
-async def v1_chat(request) -> JSONResponse:
+async def v1_chat(request):
+    # `?stream=1` on the JSON endpoint is a courtesy alias: the streaming route
+    # is a different URL, and a client that guesses wrong should still get SSE.
+    if (request.query_params.get("stream") or "").strip().lower() in ("1", "true", "yes"):
+        return await v1_chat_stream(request)
     try:
         params = await _params(request)
     except (ValueError, GeminiError) as exc:
@@ -673,6 +725,21 @@ class ApiKeyMiddleware:
 
     OPEN_PATHS = {"/", "/play", "/dashboard", "/health", "/favicon.ico", "/v1/keys/claim"}
     OPEN_PREFIXES = ("/static/",)
+    # EventSource and friends cannot set request headers, so the two SSE paths
+    # also read the key from the query string. Everything else stays header-only
+    # so credentials do not leak into proxy logs by default.
+    QUERY_KEY_PATHS = frozenset({"/v1/stream", "/v1/chat/stream", "/v1/usage/stream"})
+
+    @classmethod
+    def _query_key(cls, scope) -> str:
+        if scope.get("method") not in ("GET", "HEAD") or scope.get("path") not in cls.QUERY_KEY_PATHS:
+            return ""
+        raw = (scope.get("query_string") or b"").decode("latin-1")
+        for pair in raw.split("&"):
+            name, _, value = pair.partition("=")
+            if name in ("key", "api_key"):
+                return unquote(value).strip()
+        return ""
 
     def __init__(self, app):
         self.app = app
@@ -693,6 +760,8 @@ class ApiKeyMiddleware:
         auth = headers.get(b"authorization", b"").decode("latin-1")
         if not supplied and auth.lower().startswith("bearer "):
             supplied = auth[7:].strip()
+        if not supplied:
+            supplied = self._query_key(scope)
 
         kid, identity = self._identify(supplied)
         if kid is None and security.require_key():
@@ -733,7 +802,7 @@ class UsageMiddleware:
     MEASURED_PREFIX = "/v1/"
     # Self-reporting and key minting are not usage; counting them would let a
     # polling dashboard inflate its own numbers.
-    SKIP_PATHS = frozenset({"/v1/usage", "/v1/keys/claim"})
+    SKIP_PATHS = frozenset({"/v1/usage", "/v1/usage/stream", "/v1/keys/claim"})
 
     def __init__(self, app):
         self.app = app
@@ -886,6 +955,7 @@ routes = [
     Route("/v1/chat/completions", v1_completions, methods=["POST"]),
     Route("/v1/keys/claim", v1_claim_key, methods=["POST"]),
     Route("/v1/usage", v1_usage, methods=["GET"]),
+    Route("/v1/usage/stream", v1_usage_stream, methods=["GET"]),
     Route("/v1/raw", v1_raw, methods=["GET", "POST"]),
     Mount("/static", app=StaticFiles(directory=WEB), name="static"),
 ]
