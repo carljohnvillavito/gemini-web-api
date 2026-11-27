@@ -5,8 +5,5 @@
       "includeFiles": "scraper/gemini_scraper/web/**",
       "maxDuration": 60
     }
-  },
-  "rewrites": [
-    { "source": "/(.*)", "destination": "/api/index" }
-  ]
+  }
 }

@@ -1,7 +1,11 @@
 """Vercel entry point.
 
-Vercel's Python runtime imports this module and serves the ASGI ``app``. The
-engine package lives under ``scraper/`` so the repository root stays a plain
+The Python preset forwards every path to this module **with the original path
+intact**, so the engine's own routing table works unmodified. Do not add a
+``/(.*) -> /api/index`` rewrite: it arrives as ``scope['path'] == '/api/index'``
+and every page and API route 404s through the bearer gate instead.
+
+The engine package lives under ``scraper/`` so the repository root stays a plain
 Node project for the CLI; the path shim keeps that layout intact.
 """
 

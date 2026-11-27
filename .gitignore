@@ -21,3 +21,4 @@ npm-debug.log*
 *.log
 /tmp/
 design-system/
+.env*
