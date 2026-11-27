@@ -1217,3 +1217,118 @@ th code {
 .mb-6 { margin-bottom: var(--space-6); }
 .m-0 { margin: 0; }
 .code-tall pre { max-height: 420px; overflow-y: auto; }
+
+/* -------------------------------------------------- responsive hardening */
+
+/* Long URLs, keys and paths are the usual cause of a page that scrolls
+   sideways on a phone. Clip the overflow at the root and let the containers
+   that genuinely need it (tables, code) scroll on their own. */
+html,
+body {
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+img,
+svg,
+video,
+canvas {
+  max-width: 100%;
+  height: auto;
+}
+
+.wrap,
+.site-header .wrap,
+.section .wrap {
+  min-width: 0;
+}
+
+.lede,
+.section-head p,
+.card p,
+table td,
+table th {
+  overflow-wrap: break-word;
+}
+
+table td,
+table th {
+  hyphens: auto;
+}
+
+.code code,
+.terminal-body pre,
+code {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  .hero-actions {
+    gap: 10px;
+  }
+
+  .hero-actions .btn {
+    flex: 1 1 auto;
+    justify-content: center;
+    min-height: 44px;
+  }
+
+  .terminal-body pre {
+    font-size: 0.72rem;
+  }
+
+  .code pre {
+    font-size: 0.74rem;
+  }
+
+  table th,
+  table td {
+    padding: 9px 10px;
+    font-size: 0.8rem;
+  }
+}
+
+@media (max-width: 460px) {
+  .site-header .wrap {
+    gap: 8px;
+    padding-inline: 12px;
+  }
+
+  .header-actions {
+    gap: 6px;
+  }
+
+  .header-actions .btn {
+    width: 36px;
+  }
+
+  .hero {
+    padding-top: 32px;
+  }
+
+  .hero h1 {
+    font-size: clamp(1.75rem, 8.5vw, 2.4rem);
+  }
+
+  .section {
+    padding: var(--space-6) 0;
+  }
+
+  .card {
+    padding: 16px;
+  }
+
+  .terminal-body {
+    padding: 12px;
+  }
+}
+
+@media (max-width: 380px) {
+  .brand-name {
+    font-size: 0.9rem;
+  }
+
+  .hero-actions .btn {
+    flex: 1 1 100%;
+  }
+}

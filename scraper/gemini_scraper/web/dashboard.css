@@ -471,3 +471,150 @@ body.dash-body {
     padding-top: 18px;
   }
 }
+
+/* ------------------------------------------------ small-screen hardening */
+
+/* Grid children default to min-width:auto, which lets a long key or URL blow
+   the column past the viewport. Everything below is about not doing that. */
+.dash-grid > *,
+.card-head > *,
+.claim-row > *,
+.key-actions > * {
+  min-width: 0;
+}
+
+.card-head {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+.card-head > div {
+  flex: 1 1 200px;
+}
+
+.card-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Six columns of history do not fit a phone; scroll the table, not the page. */
+.recent {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  margin-top: 10px;
+}
+
+.recent table {
+  min-width: 430px;
+}
+
+.dash-header .brand-name {
+  white-space: nowrap;
+}
+
+.dash-status #dotText {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.key-box {
+  flex-wrap: wrap;
+}
+
+.key-box code {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+@media (max-width: 720px) {
+  .dash-header {
+    gap: 8px;
+    padding: 8px 12px;
+  }
+
+  .dash-header .spacer {
+    display: none;
+  }
+
+  .dash-header .btn-sm {
+    min-height: 32px;
+    padding: 0 10px;
+    font-size: 0.7rem;
+  }
+
+  .dash-main {
+    padding: 18px 12px 32px;
+  }
+
+  .card {
+    padding: 16px;
+  }
+
+  .claim-row {
+    gap: 8px;
+  }
+
+  .field {
+    min-width: 100%;
+  }
+
+  .key-actions .btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+}
+
+@media (max-width: 520px) {
+  .dash-header .brand-tag {
+    display: none;
+  }
+
+  .dash-status {
+    font-size: 0.64rem;
+    order: 5;
+    flex: 1 1 100%;
+  }
+
+  .stats {
+    gap: 8px;
+  }
+
+  .stat {
+    padding: 10px;
+  }
+
+  .stat-num {
+    font-size: 1.15rem;
+  }
+
+  .card-head {
+    gap: 10px;
+  }
+
+  .card-icon {
+    display: none;
+  }
+
+  .dash-foot {
+    font-size: 0.72rem;
+  }
+}
+
+@media (max-width: 380px) {
+  .dash-header .brand-name {
+    display: none;
+  }
+
+  .stats {
+    grid-template-columns: 1fr;
+  }
+
+  .card {
+    padding: 14px;
+  }
+}

@@ -47,6 +47,7 @@ scraper/gemini_scraper/     python engine
   web/dashboard.html        device key + usage dashboard
   web/app.css app.js        landing page styles + behaviour
   web/play.css play.js      playground styles + behaviour
+  web/markdown.js           markdown renderer (pure, node-tested)
   web/dashboard.css .js     dashboard styles + behaviour
 src/                        node layer
   config.js                 shared paths, cookie file, engine URL

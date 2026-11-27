@@ -1,4 +1,10 @@
-/* Playground — streams /v1/stream and renders the contract envelope. */
+/* Playground — streams /v1/stream and renders the contract envelope.
+ *
+ * Rendering lives in /static/markdown.js (pure string in, string out, so it is
+ * unit-tested under node). This file owns the transport, the working
+ * indicator, and the small interactive bits inside rendered replies: copying a
+ * code block and falling back when a generated image refuses to load.
+ */
 (function () {
   "use strict";
 
@@ -15,8 +21,19 @@
   const keyInput = document.getElementById("apiKey");
   const transcript = document.getElementById("transcript");
 
+  const render = (source) =>
+    window.GWMarkdown ? window.GWMarkdown.render(source) : "<p>" + escapeText(source) + "</p>";
+
+  function escapeText(text) {
+    return String(text)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+  }
+
   let conversation = null; // { id, requestId }
   let busy = false;
+  let controller = null;
 
   const KEY_STORE = "gemini-web-api:key";
 
@@ -43,57 +60,42 @@
     return key ? { authorization: "Bearer " + key } : {};
   };
 
-  const esc = (text) =>
-    text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  /* --------------------------------------------------------- scrolling ---- */
 
-  function inline(text) {
-    return esc(text)
-      .replace(/`([^`]+)`/g, "<code>$1</code>")
-      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-      .replace(/!\[[^\]]*\]\((https?:[^)]+)\)/g, '<img src="$1" alt="generated image" loading="lazy">')
-      .replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, '<a href="$2" target="_blank" rel="noreferrer">$1</a>');
+  // Only follow the stream when the reader is already at the bottom; scrolling
+  // someone away from what they are reading is the usual chat-UI sin.
+  function nearBottom() {
+    const box = transcript;
+    if (!box) return true;
+    return box.scrollHeight - box.scrollTop - box.clientHeight < 120;
   }
 
-  function renderMarkdown(source) {
-    const blocks = source.split(/```/);
-    let html = "";
-    blocks.forEach((block, index) => {
-      if (index % 2 === 1) {
-        const newline = block.indexOf("\n");
-        const body = newline === -1 ? "" : block.slice(newline + 1);
-        html += "<pre><code>" + esc(body.replace(/\n$/, "")) + "</code></pre>";
-        return;
-      }
-      html += block
-        .split(/\n{2,}/)
-        .map((paragraph) => {
-          const text = paragraph.trim();
-          if (!text) return "";
-          if (/^#{1,6}\s/.test(text)) {
-            const level = text.match(/^#+/)[0].length;
-            const tag = level <= 2 ? "h2" : "h3";
-            return "<" + tag + ">" + inline(text.replace(/^#+\s*/, "")) + "</" + tag + ">";
-          }
-          if (/^[-*]\s/m.test(text) && text.split("\n").every((line) => /^[-*]\s/.test(line.trim()) || !line.trim())) {
-            const items = text
-              .split("\n")
-              .filter((line) => line.trim())
-              .map((line) => "<li>" + inline(line.replace(/^\s*[-*]\s*/, "")) + "</li>");
-            return "<ul>" + items.join("") + "</ul>";
-          }
-          if (/^\d+\.\s/m.test(text) && text.split("\n").every((line) => /^\d+\.\s/.test(line.trim()) || !line.trim())) {
-            const items = text
-              .split("\n")
-              .filter((line) => line.trim())
-              .map((line) => "<li>" + inline(line.replace(/^\s*\d+\.\s*/, "")) + "</li>");
-            return "<ol>" + items.join("") + "</ol>";
-          }
-          return "<p>" + inline(text).replace(/\n/g, "<br>") + "</p>";
-        })
-        .join("");
-    });
-    return html;
+  function follow(force) {
+    if (!transcript) return;
+    if (force || nearBottom()) transcript.scrollTop = transcript.scrollHeight;
   }
+
+  /* ------------------------------------------------------------ working ---- */
+
+  function workingRow() {
+    const row = document.createElement("div");
+    row.className = "msg bot working";
+    const who = document.createElement("div");
+    who.className = "who";
+    who.textContent = "gemini";
+    const body = document.createElement("div");
+    body.className = "body";
+    body.innerHTML =
+      '<span class="working-text">Working' +
+      '<span class="working-dots" aria-hidden="true"><i></i><i></i><i></i></span>' +
+      "</span>";
+    row.append(who, body);
+    row.setAttribute("role", "status");
+    row.setAttribute("aria-live", "polite");
+    return row;
+  }
+
+  /* ------------------------------------------------------------- render ---- */
 
   function addMessage(role, text) {
     const row = document.createElement("div");
@@ -104,12 +106,48 @@
     const body = document.createElement("div");
     body.className = "body";
     if (role === "user") body.textContent = text;
-    else body.innerHTML = renderMarkdown(text);
+    else body.innerHTML = render(text);
     row.append(who, body);
     log.append(row);
-    transcript.scrollTop = transcript.scrollHeight;
     return body;
   }
+
+  // One listener for every reply, current and future: copy buttons and image
+  // fallbacks are created by the markdown renderer, not bound per element.
+  log.addEventListener("click", async (event) => {
+    const button = event.target.closest(".codeblock-copy");
+    if (!button) return;
+    const block = button.closest(".codeblock");
+    const code = block && block.querySelector("pre code");
+    if (!code) return;
+    try {
+      await navigator.clipboard.writeText(code.textContent);
+      button.textContent = "copied";
+    } catch (error) {
+      button.textContent = "select it";
+    }
+    window.setTimeout(() => {
+      button.textContent = "copy";
+    }, 1600);
+  });
+
+  log.addEventListener(
+    "error",
+    (event) => {
+      const img = event.target;
+      if (!img || img.tagName !== "IMG") return;
+      const figure = img.closest(".gen-img");
+      if (!figure) return;
+      const link = document.createElement("a");
+      link.className = "img-fallback";
+      link.href = img.currentSrc || img.src;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = "image link — open in a new tab";
+      figure.replaceWith(link);
+    },
+    true
+  );
 
   function setHint() {
     if (!hint) return;
@@ -138,12 +176,17 @@
     if (busy || !prompt.trim()) return;
     busy = true;
     sendBtn.disabled = true;
+    sendBtn.textContent = "working…";
     if (empty) empty.hidden = true;
     addMessage("user", prompt);
+    follow(true);
 
     const thinkEl = document.createElement("div");
     thinkEl.className = "think";
     log.append(thinkEl);
+
+    const working = workingRow();
+    log.append(working);
 
     const body = addMessage("bot", "");
     const meta = document.createElement("div");
@@ -160,10 +203,29 @@
 
     let answer = "";
     let thoughts = "";
+    let painted = 0;
+    let frame = 0;
+
+    // Re-rendering the whole reply on every delta is correct but wasteful;
+    // one paint per animation frame keeps long answers smooth.
+    function paint() {
+      frame = 0;
+      if (painted === answer.length) return;
+      painted = answer.length;
+      body.innerHTML = render(answer);
+      follow(false);
+    }
+
+    function schedule() {
+      if (!frame) frame = window.requestAnimationFrame(paint);
+    }
+
+    controller = new AbortController();
 
     try {
       const response = await fetch("/v1/stream?" + params.toString(), {
         headers: Object.assign({ accept: "text/event-stream" }, authHeaders()),
+        signal: controller.signal,
       });
 
       if (!response.ok || !response.body) {
@@ -189,9 +251,9 @@
         buffer += decoder.decode(value, { stream: true });
         let index;
         while ((index = buffer.indexOf("\n\n")) !== -1) {
-          const frame = buffer.slice(0, index);
+          const chunk = buffer.slice(0, index);
           buffer = buffer.slice(index + 2);
-          const line = frame.split("\n").find((entry) => entry.startsWith("data: "));
+          const line = chunk.split("\n").find((entry) => entry.startsWith("data: "));
           if (!line) continue;
           const raw = line.slice(6);
           if (raw === "[DONE]") continue;
@@ -207,12 +269,12 @@
             thoughts += event.thinking_delta;
             thinkEl.classList.add("on");
             thinkEl.textContent = thoughts;
-            transcript.scrollTop = transcript.scrollHeight;
+            follow(false);
           }
           if (event.delta) {
+            if (working.isConnected) working.remove();
             answer += event.delta;
-            body.innerHTML = renderMarkdown(answer);
-            transcript.scrollTop = transcript.scrollHeight;
+            schedule();
           }
           if (event.event === "done") {
             if (event.conversationId) {
@@ -226,7 +288,7 @@
           }
           if (event.event === "error" || event.error) {
             const message = event.message || (event.error && event.error.message) || "upstream error";
-            body.innerHTML = renderMarkdown(answer) + '<div class="err">' + esc(message) + "</div>";
+            body.innerHTML = render(answer) + '<div class="err">' + escapeText(message) + "</div>";
           }
         }
       }
@@ -235,11 +297,21 @@
         body.innerHTML = '<div class="err">empty reply — check the engine log</div>';
       }
     } catch (error) {
-      body.innerHTML += '<div class="err">' + esc(String(error.message || error)) + "</div>";
+      if (error.name === "AbortError") {
+        body.innerHTML = render(answer) + '<div class="err">stopped</div>';
+      } else {
+        body.innerHTML = render(answer) + '<div class="err">' + escapeText(String(error.message || error)) + "</div>";
+      }
     } finally {
+      if (frame) window.cancelAnimationFrame(frame);
+      if (working.isConnected) working.remove();
+      if (!answer && !body.innerHTML) body.innerHTML = '<div class="err">no reply</div>';
       busy = false;
+      controller = null;
       sendBtn.disabled = false;
+      sendBtn.textContent = "send";
       promptEl.focus();
+      follow(false);
     }
   }
 
@@ -264,6 +336,7 @@
   });
 
   document.getElementById("newChat").addEventListener("click", () => {
+    if (controller) controller.abort();
     conversation = null;
     log.innerHTML = "";
     if (empty) empty.hidden = false;
