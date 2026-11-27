@@ -21,8 +21,9 @@
   const KEY_STORE = "gemini-web-api:key";
 
   try {
-    const saved = sessionStorage.getItem(KEY_STORE);
-    if (saved && keyInput) keyInput.value = saved;
+    // session field wins; fall back to the dashboard's device key
+    const saved = sessionStorage.getItem(KEY_STORE) || localStorage.getItem("gwd.key");
+    if (saved && keyInput && !keyInput.value) keyInput.value = saved;
   } catch (error) {
     /* storage can be blocked; the field still works for this page */
   }

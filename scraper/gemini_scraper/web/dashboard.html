@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#020617">
+<title>Dashboard — gemini-web-api</title>
+<meta name="description" content="Generate your one-time device API key and watch full usage for gemini-web-api.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23020617'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%2322c55e'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/static/app.css">
+<link rel="stylesheet" href="/static/dashboard.css">
+</head>
+<body class="dash-body">
+<a class="skip" href="#main">Skip to dashboard</a>
+
+<header class="dash-header">
+  <a class="brand" href="/" aria-label="Back to documentation">
+    <span class="brand-mark"><svg aria-hidden="true"><use href="#i-bolt"/></svg></span>
+    <span class="brand-name">gemini-web-api</span>
+  </a>
+  <span class="brand-tag">dashboard</span>
+
+  <div class="dash-status" aria-live="polite">
+    <span class="status-dot is-wait" id="dot"></span>
+    <span id="dotText">checking</span>
+  </div>
+
+  <div class="spacer"></div>
+  <a class="btn btn-ghost btn-sm" href="/play">playground</a>
+  <a class="btn btn-ghost btn-sm" href="/">docs</a>
+</header>
+
+<svg width="0" height="0" aria-hidden="true" focusable="false">
+  <symbol id="i-bolt" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4.5 13.5H11l-1 8.5 8.5-11.5H12l1-8.5Z"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="m10.9 12.1 8.3-8.3M15 8l2.5 2.5M18 5l2.5 2.5"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2m3 0-1 12a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2L6 7"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5c0 4.4 3 8.4 7 9.9 4-1.5 7-5.5 7-9.9V6l-7-3Z"/></symbol>
+</svg>
+
+<main class="dash-main" id="main">
+  <div class="dash-grid">
+
+    <!-- ============================== key ============================== -->
+    <section class="card" id="keyCard" aria-labelledby="keyTitle">
+      <div class="card-head">
+        <span class="card-icon"><svg aria-hidden="true"><use href="#i-key"/></svg></span>
+        <div>
+          <h2 id="keyTitle">Device API key</h2>
+          <p class="sub">One key per browser. Minted once, signed by the server, stored only in this
+          browser's <code>localStorage</code>. The server keeps <strong>no key database</strong> — it just
+          checks the signature.</p>
+        </div>
+      </div>
+
+      <dl class="kv" id="keyState">
+        <div><dt>status</dt><dd id="ksStatus">unknown</dd></div>
+        <div><dt>key id</dt><dd id="ksKid" class="mono">—</dd></div>
+        <div><dt>device</dt><dd id="ksDevice" class="mono">—</dd></div>
+        <div><dt>created</dt><dd id="ksCreated">—</dd></div>
+      </dl>
+
+      <form class="claim" id="claimForm">
+        <h3>Generate</h3>
+        <p class="sub">Paste this deployment's claim code (or leave empty if you hold the master key —
+        it works too). The same browser always gets the <em>same</em> key back.</p>
+        <div class="claim-row">
+          <label class="field">
+            <span>claim code</span>
+            <input id="claimCode" type="password" autocomplete="off" spellcheck="false" placeholder="GEMINI_CLAIM_CODE value">
+          </label>
+          <label class="field">
+            <span>device id <em>(auto)</em></span>
+            <input id="deviceId" type="text" readonly class="mono">
+          </label>
+        </div>
+        <div class="claim-row">
+          <button class="btn btn-primary" id="claimBtn" type="submit">
+            <svg aria-hidden="true"><use href="#i-key"/></svg> generate device key
+          </button>
+          <span class="claim-msg" id="claimMsg" role="status"></span>
+        </div>
+      </form>
+
+      <div class="reveal" id="reveal" hidden>
+        <p class="warn-line"><svg aria-hidden="true"><use href="#i-shield"/></svg>
+          Shown once — copy it now. The server cannot re-print it.</p>
+        <div class="key-box">
+          <code id="revealKey" class="mono"></code>
+          <button class="btn btn-ghost btn-sm" id="copyReveal" type="button">
+            <svg aria-hidden="true"><use href="#i-copy"/></svg> copy
+          </button>
+        </div>
+      </div>
+
+      <div class="key-actions">
+        <button class="btn btn-ghost btn-sm" id="copyKey" type="button" disabled>
+          <svg aria-hidden="true"><use href="#i-copy"/></svg> copy key
+        </button>
+        <button class="btn btn-ghost btn-sm" id="peekKey" type="button" disabled>peek</button>
+        <button class="btn btn-danger btn-sm" id="wipeKey" type="button" disabled>
+          <svg aria-hidden="true"><use href="#i-trash"/></svg> delete from this device
+        </button>
+      </div>
+    </section>
+
+    <!-- ============================ usage ============================== -->
+    <section class="card" id="usageCard" aria-labelledby="usageTitle">
+      <div class="card-head">
+        <span class="card-icon"><svg aria-hidden="true"><use href="#i-refresh"/></svg></span>
+        <div>
+          <h2 id="usageTitle">Usage</h2>
+          <p class="sub">Live from this server instance, plus an all-time ledger kept on this device so
+          history survives cold starts.</p>
+        </div>
+        <div class="card-tools">
+          <label class="auto"><input type="checkbox" id="auto" checked> auto 30s</label>
+          <button class="btn btn-ghost btn-sm" id="refresh" type="button">
+            <svg aria-hidden="true"><use href="#i-refresh"/></svg> refresh
+          </button>
+        </div>
+      </div>
+
+      <div class="stats" id="stats">
+        <div class="stat"><span class="stat-num" id="sReq">0</span><span class="stat-label">requests · instance</span></div>
+        <div class="stat"><span class="stat-num" id="sTok">0</span><span class="stat-label">tokens · instance</span></div>
+        <div class="stat"><span class="stat-num" id="sMs">0<small>ms</small></span><span class="stat-label">avg latency</span></div>
+        <div class="stat"><span class="stat-num" id="sErr">0</span><span class="stat-label">errors</span></div>
+      </div>
+
+      <div class="chips" id="toolsChips" hidden></div>
+
+      <div class="ledger">
+        <div class="ledger-head">
+          <h3>this device · all time</h3>
+          <span class="mono dim" id="ledgerTotals">0 requests · 0 tokens</span>
+        </div>
+        <div class="bars" id="bars" aria-hidden="true"></div>
+        <p class="sub" id="ledgerSince">ledger started —</p>
+      </div>
+
+      <div class="recent">
+        <h3>recent requests</h3>
+        <table>
+          <thead><tr><th>time</th><th>path</th><th>status</th><th>ms</th><th>tokens</th><th>tools</th></tr></thead>
+          <tbody id="recentBody"><tr><td colspan="6" class="dim">no requests yet on this instance</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ========================== integrate ============================ -->
+    <section class="card" id="integrate" aria-labelledby="intTitle">
+      <div class="card-head">
+        <span class="card-icon"><svg aria-hidden="true"><use href="#i-bolt"/></svg></span>
+        <div>
+          <h2 id="intTitle">Use it</h2>
+          <p class="sub">Send the key as a bearer token. The playground picks it up automatically.</p>
+        </div>
+      </div>
+      <div class="key-box">
+        <code id="curlSnippet" class="mono"></code>
+        <button class="btn btn-ghost btn-sm" id="copyCurl" type="button">
+          <svg aria-hidden="true"><use href="#i-copy"/></svg> copy
+        </button>
+      </div>
+    </section>
+  </div>
+
+  <footer class="dash-foot">
+    <p><strong>What the server knows about you:</strong> nothing persistent. No account, no key store,
+    no cookies. A request is counted under an anonymous key id derived from your device id, and the
+    count dies with the instance. Deleting the key here is final — generate a new one anytime.</p>
+  </footer>
+</main>
+
+<script src="/static/dashboard.js" defer></script>
+</body>
+</html>

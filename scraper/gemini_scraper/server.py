@@ -39,7 +39,7 @@ from starlette.responses import HTMLResponse, JSONResponse, StreamingResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import __version__, envelope, modes, security
+from . import __version__, envelope, keys, modes, security, usage
 from .config import COOKIE_FILE, cookie_source, load_cookies
 from .constants import PAYLOAD_SHAPE
 from .errors import AuthError, GeminiError, RateLimited, UpstreamError
@@ -218,6 +218,26 @@ def _envelope(reply: Reply, params: "RequestParams", conversation_id: str | None
     return envelope.build(reply, params.ask, conversation_id)
 
 
+def _kid(request) -> str | None:
+    """Key identity attached by the gate; ``None`` on an open local run."""
+    try:
+        return getattr(request.state, "gemini_kid", None)
+    except (AttributeError, KeyError):
+        return None
+
+
+def _tag(request, reply: Reply | None, params: "RequestParams", cid: str | None) -> None:
+    """Hand one request's facts to the usage tracker the middleware will close."""
+    if reply is None:
+        return
+    usage.tag(
+        _kid(request),
+        tokens=estimate_tokens(reply.text + (getattr(reply, "thoughts", "") or "")),
+        tools=",".join(params.tools or []),
+        cid=cid or "",
+    )
+
+
 # --------------------------------------------------------------------- handlers
 
 
@@ -231,6 +251,115 @@ async def landing(_request):
 
 async def playground(_request):
     return _page("play.html")
+
+
+async def dashboard(_request):
+    return _page("dashboard.html")
+
+
+claim_limiter = security.RateLimiter(6)
+
+
+def _presented_key(request) -> str:
+    supplied = (request.headers.get("x-api-key") or "").strip()
+    auth = request.headers.get("authorization") or ""
+    if not supplied and auth.lower().startswith("bearer "):
+        supplied = auth[7:].strip()
+    return supplied
+
+
+async def v1_claim_key(request) -> JSONResponse:
+    """Exchange a claim code (or the master key) for this browser's device key.
+
+    Deliberately reachable without a key: a browser that has none yet is the
+    caller. The claim code is the credential, it is compared in constant time,
+    and the exchange is rate limited far below the generation limit.
+    """
+    if not keys.enabled():
+        return JSONResponse(
+            {
+                "error": {
+                    "type": "NotConfigured",
+                    "message": "device keys are disabled: set GEMINI_KEY_SECRET or GEMINI_API_KEY",
+                }
+            },
+            status_code=503,
+        )
+    allowed, _remaining, retry_after = await claim_limiter.check(security.client_id(request.scope))
+    if not allowed:
+        response = JSONResponse(
+            {"error": {"type": "RateLimited", "message": "too many claim attempts; wait a minute"}},
+            status_code=429,
+        )
+        response.headers["retry-after"] = str(retry_after)
+        return response
+    try:
+        body = await _read_json(request)
+    except ValueError as exc:
+        return _error(exc, 400)
+
+    device = body.get("device")
+    code = body.get("code")
+    if not isinstance(device, str) or not keys.DEVICE_RE.match(device):
+        return _error(ValueError("device fingerprint must be 16-64 chars of [A-Za-z0-9_-]"), 400)
+
+    master_ok = security.key_matches(_presented_key(request))
+    code_ok = isinstance(code, str) and keys.claim_code_matches(code)
+    if not (master_ok or code_ok):
+        if security.require_key() and not security.claim_code():
+            return JSONResponse(
+                {
+                    "error": {
+                        "type": "NotConfigured",
+                        "message": "no GEMINI_CLAIM_CODE on this deployment; present the master key to issue a device key",
+                    }
+                },
+                status_code=503,
+            )
+        response = JSONResponse(
+            {"error": {"type": "Unauthorized", "message": "claim code is missing or wrong"}},
+            status_code=401,
+        )
+        response.headers["www-authenticate"] = 'Bearer realm="gemini-web-api"'
+        return response
+
+    token = keys.mint(device)
+    info = keys.verify(token)
+    if info is None:  # pragma: no cover - only if the secret changed mid-request
+        return _error(GeminiError("issued key failed verification"), 500)
+    return JSONResponse(
+        {
+            "key": token,
+            "kid": info.kid,
+            "display": info.display,
+            "device": info.device,
+            "authorized_by": "master" if master_ok else "claim",
+            "usage_endpoint": "/v1/usage",
+            "note": "store this in the browser; it is not recoverable from the server",
+        }
+    )
+
+
+async def v1_usage(request) -> JSONResponse:
+    kid = _kid(request)
+    identity = getattr(request.state, "gemini_identity", None)
+    stats = usage.snapshot(kid)
+    return JSONResponse(
+        {
+            "key": {
+                "kid": kid,
+                "display": getattr(identity, "display", None),
+                "device": getattr(identity, "device", None),
+                "kind": "master" if kid == "master" else ("open" if kid is None else "device"),
+            },
+            "usage": stats,
+            "limits": {
+                "rate_limit_per_minute": security.rate_limit_per_minute(),
+                "max_body_bytes": security.max_body_bytes(),
+                "raw_enabled": security.raw_enabled(),
+            },
+        }
+    )
 
 
 async def health(_request) -> JSONResponse:
@@ -273,6 +402,8 @@ async def v1_config(_request) -> JSONResponse:
             "tokens_loaded": bool(client and client.tokens),
             "requires_api_key": security.require_key(),
             "key_configured": bool(security.api_key()),
+            "device_keys": keys.enabled(),
+            "claim_code_set": bool(security.claim_code()),
             "tools": sorted(modes.TOOLS),
             "rate_limit_per_minute": security.rate_limit_per_minute(),
             "raw_enabled": security.raw_enabled(),
@@ -303,6 +434,7 @@ async def v1_chat(request) -> JSONResponse:
         client = await engine.get()
         reply = await client.generate(params.prompt, _chat_for(params.conversation_id))
         cid = _remember(reply)
+        _tag(request, reply, params, cid)
         return _with_rid(JSONResponse(_envelope(reply, params, cid)), reply)
     except GeminiError as exc:
         return _error(exc)
@@ -314,7 +446,7 @@ def _sse(payload: dict) -> bytes:
     return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n".encode()
 
 
-async def _stream_chat(params: "RequestParams"):
+async def _stream_chat(params: "RequestParams", kid: str | None = None):
     """SSE frames: thinking_delta / delta, then done with the envelope fields."""
     splitter = ThinkingSplitter()
     yield _sse({"event": "start", "think": params.think, "tools": params.tools})
@@ -346,6 +478,8 @@ async def _stream_chat(params: "RequestParams"):
         cid = _remember(reply)
         thoughts = (getattr(reply, "thoughts", "") or splitter.thinking).strip()
         answer = splitter.answer.strip()
+        tokens = estimate_tokens(answer + thoughts)
+        usage.tag(kid, tokens=tokens, tools=",".join(params.tools or []), cid=cid or "")
         yield _sse(
             {
                 "event": "done",
@@ -355,7 +489,7 @@ async def _stream_chat(params: "RequestParams"):
                     "data": {"thought_process": thoughts} if thoughts else {},
                 },
                 "output": answer,
-                "tokens": estimate_tokens(answer + thoughts),
+                "tokens": tokens,
                 "conversationId": cid,
                 "requestId": reply.chat.rid if reply and reply.chat else None,
                 "chunks": reply.chunks if reply else 0,
@@ -375,7 +509,7 @@ async def v1_chat_stream(request) -> StreamingResponse:
     except (ValueError, GeminiError) as exc:
         return _error(exc, 400)
     return StreamingResponse(
-        _stream_chat(params),
+        _stream_chat(params, _kid(request)),
         media_type="text/event-stream",
         headers={
             "cache-control": "no-cache, no-transform",
@@ -463,6 +597,12 @@ async def v1_completions(request):
             client = await engine.get()
             reply = await client.generate(prompt, _chat_for(conversation_id))
             cid = _remember(reply)
+            usage.tag(
+                _kid(request),
+                tokens=max(1, len(reply.text) // 4),
+                tools="",
+                cid=cid or "",
+            )
             return JSONResponse(
                 {
                     "id": completion_id,
@@ -507,6 +647,12 @@ async def v1_completions(request):
                 yield chunk({"content": delta})
             reply = client.last_reply
             cid = _remember(reply)
+            usage.tag(
+                _kid(request),
+                tokens=max(1, len(reply.text) // 4) if reply else 0,
+                tools="",
+                cid=cid or "",
+            )
             yield chunk({}, "stop")
             if cid:
                 yield f"data: {json.dumps({'conversation_id': cid})}\n\n".encode()
@@ -525,9 +671,15 @@ async def v1_completions(request):
 
 
 class ApiKeyMiddleware:
-    """Bearer gate. Pages and the liveness probe stay open; data does not."""
+    """Bearer gate. Pages and the liveness probe stay open; data does not.
 
-    OPEN_PATHS = {"/", "/play", "/health", "/favicon.ico"}
+    Two credential kinds pass: the deployment's master key and a signed device
+    key (see :mod:`keys`). The key itself is never stored here -- verification
+    recomputes the signature and discards. Whatever identity matched is pinned
+    onto ``scope["state"]`` so handlers and the usage tracker can see it.
+    """
+
+    OPEN_PATHS = {"/", "/play", "/dashboard", "/health", "/favicon.ico", "/v1/keys/claim"}
     OPEN_PREFIXES = ("/static/",)
 
     def __init__(self, app):
@@ -543,19 +695,31 @@ class ApiKeyMiddleware:
         ready, reason = security.gate_state()
         if not ready:
             return await self._deny(scope, receive, send, 503, "NotConfigured", reason or "server not configured")
-        if not security.require_key():
-            return await self.app(scope, receive, send)
 
         headers = {key.lower(): value for key, value in scope.get("headers") or []}
         supplied = headers.get(b"x-api-key", b"").decode("latin-1").strip()
         auth = headers.get(b"authorization", b"").decode("latin-1")
         if not supplied and auth.lower().startswith("bearer "):
             supplied = auth[7:].strip()
-        if not security.key_matches(supplied):
+
+        kid, identity = self._identify(supplied)
+        if kid is None and security.require_key():
             return await self._deny(
                 scope, receive, send, 401, "Unauthorized", "missing or bad API key"
             )
+        state = scope.setdefault("state", {})
+        state["gemini_kid"] = kid
+        state["gemini_identity"] = identity
         return await self.app(scope, receive, send)
+
+    def _identify(self, supplied: str):
+        """Return ``(kid, identity)``; ``kid=None`` means open mode saw no key."""
+        if security.key_matches(supplied):
+            return "master", None
+        info = keys.verify(supplied)
+        if info is not None:
+            return info.kid, info
+        return None, None
 
     async def _deny(self, scope, receive, send, status, kind, message):
         response = JSONResponse(
@@ -564,6 +728,45 @@ class ApiKeyMiddleware:
         if status == 401:
             response.headers["www-authenticate"] = 'Bearer realm="gemini-web-api"'
         await response(scope, receive, send)
+
+
+class UsageMiddleware:
+    """Close the usage record for one request, keyed by the gate's identity.
+
+    Innermost on purpose: by the time a request gets here, the gate has already
+    attached ``gemini_kid``, so ``record`` sees exactly the key that served it
+    and nothing else does.
+    """
+
+    MEASURED_PREFIX = "/v1/"
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or not scope.get("path", "").startswith(self.MEASURED_PREFIX):
+            return await self.app(scope, receive, send)
+
+        path = scope.get("path", "")
+        kid = (scope.get("state") or {}).get("gemini_kid")
+        started = time.perf_counter()
+        status = 500
+
+        async def send_capturing(message):
+            nonlocal status
+            if message["type"] == "http.response.start":
+                status = message.get("status", status)
+            await send(message)
+
+        try:
+            return await self.app(scope, receive, send_capturing)
+        finally:
+            usage.record(
+                kid,
+                path=path,
+                status=status,
+                ms=(time.perf_counter() - started) * 1000.0,
+            )
 
 
 class BodySizeMiddleware:
@@ -632,7 +835,7 @@ class RateLimitMiddleware:
 class SecurityHeadersMiddleware:
     """Hardened response headers, including the page CSP."""
 
-    HTML_PATHS = {"/", "/play"}
+    HTML_PATHS = {"/", "/play", "/dashboard"}
 
     def __init__(self, app):
         self.app = app
@@ -672,6 +875,7 @@ async def lifespan(_app):
 routes = [
     Route("/", landing, methods=["GET"]),
     Route("/play", playground, methods=["GET"]),
+    Route("/dashboard", dashboard, methods=["GET"]),
     Route("/health", health, methods=["GET"]),
     Route("/v1/config", v1_config, methods=["GET"]),
     Route("/v1/models", v1_models, methods=["GET"]),
@@ -680,6 +884,8 @@ routes = [
     Route("/v1/chat/stream", v1_chat_stream, methods=["GET", "POST"]),
     Route("/v1/stream", v1_chat_stream, methods=["GET", "POST"]),
     Route("/v1/chat/completions", v1_completions, methods=["POST"]),
+    Route("/v1/keys/claim", v1_claim_key, methods=["POST"]),
+    Route("/v1/usage", v1_usage, methods=["GET"]),
     Route("/v1/raw", v1_raw, methods=["GET", "POST"]),
     Mount("/static", app=StaticFiles(directory=WEB), name="static"),
 ]
@@ -699,6 +905,7 @@ app = Starlette(
         Middleware(BodySizeMiddleware),
         Middleware(RateLimitMiddleware),
         Middleware(ApiKeyMiddleware),
+        Middleware(UsageMiddleware),
     ],
     lifespan=lifespan,
 )

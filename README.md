@@ -38,12 +38,16 @@ scraper/gemini_scraper/     python engine
   session.py                httpx client, retries, stream diffing
   config.py                 cookie sourcing (env / file), safe persistence
   security.py               bearer gate, CORS, rate limit, headers, body cap
+  keys.py                   stateless device keys (signed, localStorage-held)
+  usage.py                  per-key usage counters (process memory, bounded)
   server.py                 starlette API: JSON, SSE, OpenAI shim, pages
   cli.py                    python harness (doctor / ask / stream / raw / serve)
   web/index.html            documentation landing page
   web/play.html             streaming playground
+  web/dashboard.html        device key + usage dashboard
   web/app.css app.js        landing page styles + behaviour
   web/play.css play.js      playground styles + behaviour
+  web/dashboard.css .js     dashboard styles + behaviour
 src/                        node layer
   config.js                 shared paths, cookie file, engine URL
   client.js                 engine HTTP client + SSE parser
@@ -300,11 +304,31 @@ switch is an environment variable so the same image runs locally and hosted.
 | `GEMINI_MAX_BODY` | `65536` | `65536` | request body ceiling in bytes |
 | `GEMINI_ENABLE_RAW` | on | off | expose `/v1/raw` |
 | `GEMINI_COOKIE_PERSIST` | on | off | write a rotated jar back to disk |
+| `GEMINI_CLAIM_CODE` | — | — | one-time code a browser exchanges for a device key |
+| `GEMINI_KEY_SECRET` | derived from `GEMINI_API_KEY` | same | HMAC secret for device keys |
+| `GEMINI_REVOKED_KIDS` | — | — | comma-separated device-key ids to refuse |
 
 "Hosted" means `VERCEL` or `AWS_LAMBDA_FUNCTION_NAME` is set, or
 `GEMINI_HOSTED=1`. On a hosted run the gate defaults **on** and, with no key
 configured, generation routes answer `503 NotConfigured` instead of becoming an
 unauthenticated proxy to the account in the jar.
+
+### Device keys — the dashboard flow
+
+The master key never has to leave your hands. Users open `/dashboard`, paste
+`GEMINI_CLAIM_CODE` once, and the browser mints its own key:
+
+- the key is `gk1.<payload>.<hmac-sha256>`, payload binds a random device id;
+- it lives only in that browser's `localStorage` — **there is no key database
+  anywhere in this project**; the server re-verifies the signature per request
+  and remembers nothing;
+- minting is deterministic per device: the same browser always receives the
+  same key, so re-claiming cannot multiply keys;
+- the dashboard prints the full key once at generation, then shows live usage
+  (requests, tokens, latency, tools, recent calls) from the serving instance
+  plus an all-time ledger the device keeps for itself;
+- revoke by listing the key id in `GEMINI_REVOKED_KIDS`; rotate everything by
+  rotating `GEMINI_KEY_SECRET`. Claim attempts are rate-limited to 6/min.
 
 What that buys, concretely:
 
@@ -368,6 +392,7 @@ node --test test/engine.test.js         # client query builder + gateway auth/ra
 python3 scraper/tests/test_parser.py    # parser, cookies, tokens, payloads
 python3 scraper/tests/test_contract.py  # tools/thinking/prompt composition/envelope
 python3 scraper/tests/test_security.py  # env gates, CORS, limits, headers, cookie sourcing
+python3 scraper/tests/test_keys.py      # device keys: mint/verify/tamper/claim/revoke/usage
 ```
 
 The parser fixture (`test/fixtures/stream_sse.txt`) is a real-shape SSE stream

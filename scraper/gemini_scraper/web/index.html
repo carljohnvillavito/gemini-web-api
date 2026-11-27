@@ -52,11 +52,15 @@
       <a href="#tools">Tools</a>
       <a href="#security">Security</a>
       <a href="#deploy">Deploy</a>
+      <a href="/dashboard">Dashboard</a>
     </nav>
 
     <div class="header-actions">
-      <a class="btn btn-ghost btn-sm" href="https://github.com/emeraldgod3v3/gemini-web-api" rel="noreferrer">
+      <a class="btn btn-ghost btn-sm" href="https://github.com/carljohnvillavito/gemini-web-api" rel="noreferrer">
         <svg aria-hidden="true"><use href="#i-github"/></svg><span>GitHub</span>
+      </a>
+      <a class="btn btn-ghost btn-sm" href="/dashboard">
+        <svg aria-hidden="true"><use href="#i-key"/></svg><span>Dashboard</span>
       </a>
       <a class="btn btn-primary btn-sm" href="/play">
         <span>Playground</span><svg aria-hidden="true"><use href="#i-arrow"/></svg>
@@ -503,13 +507,52 @@ data: [DONE]</code></pre>
         </article>
       </div>
 
+      <h3 class="mt-7">Device keys — one per browser, no key database</h3>
+      <p>
+        Instead of handing the master key around, open the <a href="/dashboard">dashboard</a>, paste the
+        claim code once, and the browser mints <em>its own</em> key. The key is a signed token
+        (<code>gk1.&lt;payload&gt;.&lt;hmac&gt;</code>) stored only in that browser's
+        <code>localStorage</code> — the server keeps no key table, it just re-verifies the HMAC on every
+        request. Claiming from the same browser always returns the same key, so a device can only ever
+        own one, and nothing is stored to enforce that.
+      </p>
+
+      <div class="grid grid-3 mt-5">
+        <article class="card">
+          <span class="card-icon"><svg aria-hidden="true"><use href="#i-key"/></svg></span>
+          <h3>One-time generation</h3>
+          <p>The dashboard prints the full key once at minting; afterwards the page can only peek at the local copy. Copy it into your client and forget the browser.</p>
+        </article>
+        <article class="card">
+          <span class="card-icon"><svg aria-hidden="true"><use href="#i-lock"/></svg></span>
+          <h3>Device-bound</h3>
+          <p>The token payload binds a random device id, so a key leaked from one browser says nothing about another. Usage is bucketed under an anonymous key id, never a profile.</p>
+        </article>
+        <article class="card">
+          <span class="card-icon"><svg aria-hidden="true"><use href="#i-shield"/></svg></span>
+          <h3>Revocable, statelessly</h3>
+          <p>List key ids in <code>GEMINI_REVOKED_KIDS</code> and they stop working on the next deploy. Rotate everything by rotating <code>GEMINI_KEY_SECRET</code>.</p>
+        </article>
+      </div>
+
+      <div class="table-wrap mt-5">
+        <table>
+          <thead><tr><th>Variable</th><th>Default</th><th>Purpose</th></tr></thead>
+          <tbody>
+            <tr><td><code>GEMINI_CLAIM_CODE</code></td><td>—</td><td>One-time code a browser exchanges for its device key. Without it, only the master key can mint.</td></tr>
+            <tr><td><code>GEMINI_KEY_SECRET</code></td><td>derived</td><td>HMAC secret for device keys. Falls back to a hash of <code>GEMINI_API_KEY</code>.</td></tr>
+            <tr><td><code>GEMINI_REVOKED_KIDS</code></td><td>—</td><td>Comma-separated key ids to refuse.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
       <h3 class="mt-7">Environment</h3>
       <div class="table-wrap">
         <table>
           <thead><tr><th>Variable</th><th>Default</th><th>Purpose</th></tr></thead>
           <tbody>
             <tr><td><code>GEMINI_COOKIES_B64</code></td><td>—</td><td>Base64 session jar. Required on hosted runs.</td></tr>
-            <tr><td><code>GEMINI_API_KEY</code></td><td>—</td><td>Bearer secret. Generated with <code>openssl rand -hex 32</code>.</td></tr>
+            <tr><td><code>GEMINI_API_KEY</code></td><td>—</td><td>Master bearer secret. Generated with <code>openssl rand -hex 32</code>.</td></tr>
             <tr><td><code>GEMINI_REQUIRE_KEY</code></td><td>hosted: on</td><td>Force the gate either way.</td></tr>
             <tr><td><code>GEMINI_ALLOWED_ORIGINS</code></td><td>none</td><td>Comma-separated CORS allowlist.</td></tr>
             <tr><td><code>GEMINI_RATE_LIMIT</code></td><td>hosted: 30</td><td>Requests per minute per client.</td></tr>
@@ -532,7 +575,7 @@ data: [DONE]</code></pre>
       <ol class="steps">
         <li>
           <h3>Import the repo</h3>
-          <p>Point Vercel at <code>emeraldgod3v3/gemini-web-api</code>. No framework preset, no build command — the function in <code>api/index.py</code> is the entry point.</p>
+          <p>Point Vercel at <code>carljohnvillavito/gemini-web-api</code>. No framework preset, no build command — the function in <code>api/index.py</code> is the entry point.</p>
         </li>
         <li>
           <h3>Set the secrets</h3>

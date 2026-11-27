@@ -102,6 +102,27 @@ def key_matches(supplied: str) -> bool:
     return hmac.compare_digest(supplied.encode(), expected.encode())
 
 
+def key_secret() -> str:
+    """Signing secret for stateless device keys.
+
+    Empty means "derive from the master key" (see :mod:`keys`). Kept separate so
+    rotating device keys does not have to rotate the master key as well.
+    """
+    return os.environ.get("GEMINI_KEY_SECRET", "").strip()
+
+
+def claim_code() -> str:
+    """One-time code a browser exchanges for its own device key."""
+    return os.environ.get("GEMINI_CLAIM_CODE", "").strip()
+
+
+def revoked_kids() -> frozenset[str]:
+    raw = os.environ.get("GEMINI_REVOKED_KIDS", "").strip()
+    if not raw:
+        return frozenset()
+    return frozenset(part.strip() for part in raw.split(",") if part.strip())
+
+
 def allowed_origins() -> list[str]:
     raw = os.environ.get("GEMINI_ALLOWED_ORIGINS", "").strip()
     if raw:
@@ -211,4 +232,6 @@ def health_public_state() -> dict:
         "key_required": require_key(),
         "rate_limit_per_minute": rate_limit_per_minute(),
         "raw_enabled": raw_enabled(),
+        "device_keys": bool(key_secret() or api_key()),
+        "claim_enabled": bool(claim_code()),
     }
