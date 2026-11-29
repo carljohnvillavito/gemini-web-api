@@ -70,6 +70,9 @@ test("the image outcome survives a repaint instead of flickering", () => {
   assert.match(js, /const IMAGE_STATE = new Map\(\)/);
   assert.match(js, /function hydrateImages\(root\)/);
   assert.match(js, /node\.innerHTML = html;\s*hydrateImages\(node\);/);
+  // The request is started once per URL, never re-fired by a repaint.
+  assert.match(js, /if \(img && !img\.getAttribute\("src"\)\) img\.src = url;/);
+  assert.match(js, /if \(known === "failed"\) \{/);
   assert.match(js, /log\.addEventListener\(\s*"load"/);
   assert.match(js, /log\.addEventListener\(\s*"error"/);
 });

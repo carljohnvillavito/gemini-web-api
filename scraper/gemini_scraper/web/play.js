@@ -119,14 +119,22 @@
     if (!root || !root.querySelectorAll) return;
     root.querySelectorAll("figure.gen-img").forEach((figure) => {
       const url = figure.getAttribute("data-src") || "";
+      const img = figure.querySelector("img");
       const known = IMAGE_STATE.get(url);
-      if (known) {
-        markImage(figure, known);
+
+      if (known === "failed") {
+        markImage(figure, "failed");
         return;
       }
-      const img = figure.querySelector("img");
-      // A cached image can finish before the listener ever sees it.
-      if (img && img.complete && img.naturalWidth > 0) markImage(figure, "loaded");
+
+      // The request is started here, once per URL, and never again after a
+      // refusal: the markup carries the address in data-gw-src precisely so a
+      // repaint cannot re-fetch a link the CDN already rejected.
+      if (img && !img.getAttribute("src")) img.src = url;
+
+      if (known === "loaded" || (img && img.complete && img.naturalWidth > 0)) {
+        markImage(figure, "loaded");
+      }
     });
   }
 

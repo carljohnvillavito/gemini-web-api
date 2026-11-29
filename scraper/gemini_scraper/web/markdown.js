@@ -66,7 +66,9 @@
       return keep(
         '<figure class="gen-img" data-src="' + url + '">' +
         '<a class="gen-img-link" href="' + url + '" target="_blank" rel="noopener noreferrer">' +
-        '<img src="' + url + '" alt="' + (alt || "generated image") + '" loading="lazy" ' +
+        // No src on purpose: the page assigns it once per URL, so a reply
+        // that repaints on every delta cannot fire the same 403 twenty times.
+        '<img data-gw-src="' + url + '" alt="' + (alt || "generated image") + '" loading="lazy" ' +
         'referrerpolicy="no-referrer" decoding="async">' +
         '<span class="gen-img-state">loading image…</span>' +
         "</a>" +

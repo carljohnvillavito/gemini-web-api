@@ -71,6 +71,10 @@ test("generated images become figures, bare content pointers are dropped", () =>
   assert.match(html, /<figure class="gen-img" data-src="https:\/\/lh3\.googleusercontent\.com/);
   assert.match(html, /<a class="gen-img-link" href="https:\/\/lh3\.googleusercontent\.com/);
   assert.match(html, /referrerpolicy="no-referrer"/);
+  // The address lives in data-gw-src: the page starts the request, so a
+  // repaint cannot re-fetch a link the CDN already refused.
+  assert.match(html, /data-gw-src="https:\/\/lh3\.googleusercontent\.com/);
+  assert.doesNotMatch(html, /<img src=/);
   assert.doesNotMatch(html, /<p><figure/);
 });
 
@@ -81,7 +85,7 @@ test("an image surrounded by prose is not nested inside a paragraph", () => {
     '<p>Here it is:</p>' +
       '<figure class="gen-img" data-src="https://lh3.googleusercontent.com/gg-dl/x">' +
       '<a class="gen-img-link" href="https://lh3.googleusercontent.com/gg-dl/x" target="_blank" rel="noopener noreferrer">' +
-      '<img src="https://lh3.googleusercontent.com/gg-dl/x" alt="generated image" loading="lazy" ' +
+      '<img data-gw-src="https://lh3.googleusercontent.com/gg-dl/x" alt="generated image" loading="lazy" ' +
       'referrerpolicy="no-referrer" decoding="async">' +
       '<span class="gen-img-state">loading image…</span></a></figure>' +
       "<p>Enjoy.</p>"
