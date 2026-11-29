@@ -877,7 +877,7 @@ async def _agent_completions(request, body: dict, messages: list, specs: list[di
             }
         )
 
-    def chunk(delta: dict, finish=None) -> bytes:
+    def chunk(delta: dict, finish=None, extra: dict | None = None) -> bytes:
         payload = {
             "id": completion_id,
             "object": "chat.completion.chunk",
@@ -885,6 +885,8 @@ async def _agent_completions(request, body: dict, messages: list, specs: list[di
             "model": model,
             "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
         }
+        if extra:
+            payload.update(extra)
         return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n".encode()
 
     def body_iter():
@@ -903,15 +905,13 @@ async def _agent_completions(request, body: dict, messages: list, specs: list[di
                     ]
                 }
             )
-            yield chunk({}, "tool_calls")
+            yield chunk({}, "tool_calls", {"conversation_id": cid} if cid else None)
         else:
             # Split on paragraph boundaries so a client that does render
             # progressively still gets several chunks out of a buffered reply.
             for piece in _split_for_stream(text):
                 yield chunk({"content": piece})
-            yield chunk({}, "stop")
-        if cid:
-            yield f"data: {json.dumps({'conversation_id': cid})}\n\n".encode()
+            yield chunk({}, "stop", {"conversation_id": cid} if cid else None)
         yield b"data: [DONE]\n\n"
 
     return StreamingResponse(
@@ -998,7 +998,7 @@ async def v1_completions(request):
             return _error(exc, 500)
 
     async def stream_body():
-        def chunk(delta: dict, finish=None) -> bytes:
+        def chunk(delta: dict, finish=None, extra: dict | None = None) -> bytes:
             payload = {
                 "id": completion_id,
                 "object": "chat.completion.chunk",
@@ -1006,6 +1006,8 @@ async def v1_completions(request):
                 "model": model,
                 "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
             }
+            if extra:
+                payload.update(extra)
             return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n".encode()
 
         yield chunk({"role": "assistant", "content": ""})
@@ -1021,9 +1023,9 @@ async def v1_completions(request):
                 tools="",
                 cid=cid or "",
             )
-            yield chunk({}, "stop")
-            if cid:
-                yield f"data: {json.dumps({'conversation_id': cid})}\n\n".encode()
+            # The id rides on the finish chunk: a frame without "choices" is
+            # not a valid OpenAI chunk and strict clients reject the stream.
+            yield chunk({}, "stop", {"conversation_id": cid} if cid else None)
         except GeminiError as exc:
             yield f"data: {json.dumps({'error': {'type': type(exc).__name__, 'message': str(exc)}})}\n\n".encode()
         except Exception as exc:  # noqa: BLE001

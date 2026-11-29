@@ -26,7 +26,7 @@ for _flag in ("VERCEL", "AWS_LAMBDA_FUNCTION_NAME", "GEMINI_HOSTED", "GEMINI_API
 from starlette.testclient import TestClient  # noqa: E402
 
 from gemini_scraper import server  # noqa: E402
-from gemini_scraper.models import Reply  # noqa: E402
+from gemini_scraper.models import ChatRef, Reply  # noqa: E402
 
 
 TOOLS = [
@@ -64,8 +64,15 @@ class FakeClient:
     async def generate(self, prompt, chat=None):
         self.prompts.append(prompt)
         text = self.texts.pop(0) if self.texts else ""
-        self.last_reply = Reply(text=text)
+        self.last_reply = Reply(text=text, chat=ChatRef("c_test", "r_test"))
         return self.last_reply
+
+    async def astream(self, prompt, chat=None):
+        self.prompts.append(prompt)
+        text = self.texts.pop(0) if self.texts else ""
+        for index in range(0, len(text), 8):
+            yield text[index:index + 8]
+        self.last_reply = Reply(text=text, chat=ChatRef("c_test", "r_test"))
 
 
 def _post(body: dict, fake: FakeClient):
@@ -292,6 +299,44 @@ class RouteTests(unittest.TestCase):
             if line.startswith("data: {")
         )
         self.assertEqual(text, "line one\n\nline two\n\n")
+
+
+class StreamFrameTests(unittest.TestCase):
+    def test_agent_stream_frames_are_all_chunks(self):
+        fake = FakeClient('```json\n{"tool": "bash", "arguments": {"command": "ls"}}\n```')
+        response = _post(
+            {"messages": [{"role": "user", "content": "list"}], "tools": TOOLS, "stream": True},
+            fake,
+        )
+        frames = [
+            json.loads(line[len("data: "):])
+            for line in response.text.splitlines()
+            if line.startswith("data: {")
+        ]
+        self.assertTrue(frames)
+        for frame in frames:
+            # A frame without "choices" is not a chunk and strict OpenAI
+            # clients abort the stream on it.
+            self.assertIn("choices", frame)
+            self.assertEqual(frame["object"], "chat.completion.chunk")
+        self.assertEqual(frames[-1]["choices"][0]["finish_reason"], "tool_calls")
+        self.assertEqual(frames[-1]["conversation_id"], "c_test")
+
+    def test_plain_stream_frames_are_all_chunks(self):
+        fake = FakeClient("hello there")
+        response = _post({"messages": [{"role": "user", "content": "hi"}], "stream": True}, fake)
+        frames = [
+            json.loads(line[len("data: "):])
+            for line in response.text.splitlines()
+            if line.startswith("data: {")
+        ]
+        self.assertTrue(frames)
+        for frame in frames:
+            self.assertIn("choices", frame)
+        self.assertEqual(frames[-1]["choices"][0]["finish_reason"], "stop")
+        self.assertEqual(frames[-1]["conversation_id"], "c_test")
+        text = "".join(f["choices"][0]["delta"].get("content", "") for f in frames)
+        self.assertEqual(text, "hello there")
 
 
 class StreamSplitTests(unittest.TestCase):
