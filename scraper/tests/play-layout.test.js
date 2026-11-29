@@ -53,3 +53,29 @@ test("a repaint restores the reader's place instead of jumping", () => {
   assert.match(js, /function repaint\(node, html\) \{\s*const gap = gapFromBottom\(\);/);
   assert.match(js, /if \(following\) pinToBottom\(\);/);
 });
+
+/* ------------------------------------------------------------- images ---- */
+
+test("a generated image is a card with pending, loaded and failed states", () => {
+  assert.match(rule(".gen-img-link"), /min-height:\s*140px/);
+  assert.match(rule(".gen-img-state"), /position:\s*absolute/);
+  assert.match(rule(".gen-img.is-loaded img"), /opacity:\s*1/);
+  assert.match(rule(".gen-img.is-failed img"), /display:\s*none/);
+  assert.match(rule(".gen-img.is-failed .gen-img-state"), /position:\s*static/);
+});
+
+test("the image outcome survives a repaint instead of flickering", () => {
+  // The reply is re-rendered on every delta; without a per-URL cache the <img>
+  // is recreated each time and the broken-image state is lost.
+  assert.match(js, /const IMAGE_STATE = new Map\(\)/);
+  assert.match(js, /function hydrateImages\(root\)/);
+  assert.match(js, /node\.innerHTML = html;\s*hydrateImages\(node\);/);
+  assert.match(js, /log\.addEventListener\(\s*"load"/);
+  assert.match(js, /log\.addEventListener\(\s*"error"/);
+});
+
+test("the markdown renderer never nests a figure inside a paragraph", () => {
+  const md = fs.readFileSync(path.join(web, "markdown.js"), "utf8");
+  assert.match(md, /function splitFigures\(inner\)/);
+  assert.match(md, /data-src="/);
+});

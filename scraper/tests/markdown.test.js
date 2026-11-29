@@ -68,8 +68,33 @@ test("generated images become figures, bare content pointers are dropped", () =>
     "http://googleusercontent.com/image_generation_content/0_1087\n\n![](https://lh3.googleusercontent.com/gg-dl/abc)"
   );
   assert.doesNotMatch(html, /image_generation_content/);
-  assert.match(html, /<figure class="gen-img"><a href="https:\/\/lh3\.googleusercontent\.com/);
+  assert.match(html, /<figure class="gen-img" data-src="https:\/\/lh3\.googleusercontent\.com/);
+  assert.match(html, /<a class="gen-img-link" href="https:\/\/lh3\.googleusercontent\.com/);
+  assert.match(html, /referrerpolicy="no-referrer"/);
   assert.doesNotMatch(html, /<p><figure/);
+});
+
+test("an image surrounded by prose is not nested inside a paragraph", () => {
+  const html = md.render("Here it is:\n\n![](https://lh3.googleusercontent.com/gg-dl/x)\n\nEnjoy.");
+  assert.equal(
+    html,
+    '<p>Here it is:</p>' +
+      '<figure class="gen-img" data-src="https://lh3.googleusercontent.com/gg-dl/x">' +
+      '<a class="gen-img-link" href="https://lh3.googleusercontent.com/gg-dl/x" target="_blank" rel="noopener noreferrer">' +
+      '<img src="https://lh3.googleusercontent.com/gg-dl/x" alt="generated image" loading="lazy" ' +
+      'referrerpolicy="no-referrer" decoding="async">' +
+      '<span class="gen-img-state">loading image…</span></a></figure>' +
+      "<p>Enjoy.</p>"
+  );
+});
+
+test("two images in one reply stay separate blocks", () => {
+  const html = md.render("![](https://lh3.googleusercontent.com/a)\n![](https://lh3.googleusercontent.com/b)");
+  assert.equal((html.match(/<figure class="gen-img"/g) || []).length, 2);
+  assert.doesNotMatch(html, /<p><figure/);
+  // siblings, not nesting: no figure opens before the previous one closes
+  assert.doesNotMatch(html, /<figure[^>]*>(?:(?!<\/figure>)[\s\S])*<figure/);
+  assert.equal((html.match(/<\/figure>/g) || []).length, 2);
 });
 
 test("headings demote so a reply never screams", () => {

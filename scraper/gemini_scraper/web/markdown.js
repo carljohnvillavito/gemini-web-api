@@ -59,10 +59,19 @@
     });
 
     out = out.replace(/!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)/g, function (_, alt, url) {
+      // A card, not a bare <img>: the CDN link usually refuses a cross-site
+      // fetch, so the element carries its own pending / loaded / failed state
+      // and the URL stays clickable either way. data-src lets the page
+      // re-apply that state after a repaint without re-fetching anything.
       return keep(
-        '<figure class="gen-img"><a href="' + url + '" target="_blank" rel="noopener noreferrer">' +
-        '<img src="' + url + '" alt="' + (alt || "generated image") + '" loading="lazy" referrerpolicy="no-referrer"></a>' +
-        (alt ? "<figcaption>" + alt + "</figcaption>" : "") + "</figure>"
+        '<figure class="gen-img" data-src="' + url + '">' +
+        '<a class="gen-img-link" href="' + url + '" target="_blank" rel="noopener noreferrer">' +
+        '<img src="' + url + '" alt="' + (alt || "generated image") + '" loading="lazy" ' +
+        'referrerpolicy="no-referrer" decoding="async">' +
+        '<span class="gen-img-state">loading image…</span>' +
+        "</a>" +
+        (alt ? "<figcaption>" + alt + "</figcaption>" : "") +
+        "</figure>"
       );
     });
 
@@ -250,13 +259,34 @@
       }
       if (para.length) {
         var inner = inline(para.join("\n")).replace(/\n/g, "<br>");
-        // A figure is block content; wrapping it in <p> is invalid and the
-        // browser un-nests it anyway, so emit it bare.
-        if (/^<figure class="gen-img">.*<\/figure>$/.test(inner)) html += inner;
-        else html += "<p>" + inner + "</p>";
+        // A figure is block content: inside <p> it is invalid, and the browser
+        // un-nests it anyway, leaving a stray empty paragraph behind. Split the
+        // paragraph around any figures and emit each piece at its own level.
+        if (inner.indexOf('<figure class="gen-img"') !== -1) {
+          html += splitFigures(inner);
+        } else {
+          html += "<p>" + inner + "</p>";
+        }
       }
     }
 
+    return html;
+  }
+
+  // "<p>text<br><figure…></figure><br>more</p>" -> paragraphs and bare figures.
+  function splitFigures(inner) {
+    var parts = inner.split(/(<figure class="gen-img"[\s\S]*?<\/figure>)/);
+    var html = "";
+    for (var i = 0; i < parts.length; i += 1) {
+      var part = parts[i];
+      if (!part) continue;
+      if (i % 2 === 1) {
+        html += part;
+        continue;
+      }
+      var text = part.replace(/^(?:<br>)+/, "").replace(/(?:<br>)+$/, "");
+      if (text) html += "<p>" + text + "</p>";
+    }
     return html;
   }
 

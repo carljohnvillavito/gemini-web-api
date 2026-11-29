@@ -338,18 +338,74 @@ body.play-body {
 
 /* ------------------------------------------------- generated images */
 
+/* A generated image is a card with three states -- pending, loaded, failed --
+   because the CDN link usually refuses a cross-site fetch and the reply is
+   re-rendered on every delta. The image fades in when it loads; when it is
+   refused, the card becomes the clickable link instead of a broken icon. */
+
 .gen-img {
-  margin: 0 0 12px;
+  margin: 0 0 14px;
   max-width: 100%;
+}
+
+.gen-img-link {
+  position: relative;
+  display: block;
+  max-width: 100%;
+  min-height: 140px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--surface-2);
+  text-decoration: none;
+}
+
+.gen-img.is-loaded .gen-img-link,
+.gen-img.is-failed .gen-img-link {
+  min-height: 0;
 }
 
 .gen-img img {
   display: block;
   max-width: 100%;
   height: auto;
-  border-radius: 10px;
-  border: 1px solid var(--line);
-  background: var(--surface-2);
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+
+.gen-img.is-loaded img {
+  opacity: 1;
+}
+
+.gen-img-state {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px 12px;
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  line-height: 1.5;
+  text-align: center;
+  color: var(--muted);
+}
+
+.gen-img.is-loaded .gen-img-state {
+  display: none;
+}
+
+.gen-img.is-failed img {
+  display: none;
+}
+
+.gen-img.is-failed .gen-img-state {
+  position: static;
+  display: block;
+  padding: 16px 12px;
+  color: var(--dim);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .gen-img figcaption {
@@ -357,17 +413,7 @@ body.play-body {
   font-family: var(--mono);
   font-size: 0.68rem;
   color: var(--dim);
-}
-
-.img-fallback {
-  display: inline-block;
-  margin: 0 0 12px;
-  padding: 8px 12px;
-  border: 1px dashed var(--line-strong);
-  border-radius: 9px;
-  font-family: var(--mono);
-  font-size: 0.72rem;
-  color: var(--muted);
+  overflow-wrap: anywhere;
 }
 
 /* ---------------------------------------------------------------- working */

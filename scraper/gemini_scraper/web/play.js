@@ -85,8 +85,49 @@
     const gap = gapFromBottom();
     const following = gap <= FOLLOW_SLACK;
     node.innerHTML = html;
+    hydrateImages(node);
     if (following) pinToBottom();
     else if (transcript) transcript.scrollTop = transcript.scrollHeight - transcript.clientHeight - gap;
+  }
+
+  /* --------------------------------------------------------------- images ---- */
+
+  // A generated image is a URL on Google's CDN that usually refuses a
+  // cross-site fetch, and the reply is re-rendered on every delta, which
+  // recreates the <img> and restarts the request. So the outcome is remembered
+  // per URL and re-applied after each repaint: no flicker, no broken-image
+  // icon, no repeated network churn, and a clickable card either way.
+  const IMAGE_STATE = new Map();
+
+  function markImage(figure, state) {
+    const url = figure.getAttribute("data-src") || "";
+    if (url) IMAGE_STATE.set(url, state);
+    figure.classList.toggle("is-loaded", state === "loaded");
+    figure.classList.toggle("is-failed", state === "failed");
+    const badge = figure.querySelector(".gen-img-state");
+    if (badge) {
+      badge.textContent =
+        state === "failed"
+          ? "CDN refused the fetch — open in a new tab"
+          : state === "loaded"
+            ? ""
+            : "loading image…";
+    }
+  }
+
+  function hydrateImages(root) {
+    if (!root || !root.querySelectorAll) return;
+    root.querySelectorAll("figure.gen-img").forEach((figure) => {
+      const url = figure.getAttribute("data-src") || "";
+      const known = IMAGE_STATE.get(url);
+      if (known) {
+        markImage(figure, known);
+        return;
+      }
+      const img = figure.querySelector("img");
+      // A cached image can finish before the listener ever sees it.
+      if (img && img.complete && img.naturalWidth > 0) markImage(figure, "loaded");
+    });
   }
 
   /* ------------------------------------------------------------ working ---- */
@@ -187,19 +228,23 @@
   });
 
   log.addEventListener(
+    "load",
+    (event) => {
+      const img = event.target;
+      if (!img || img.tagName !== "IMG") return;
+      const figure = img.closest(".gen-img");
+      if (figure) markImage(figure, "loaded");
+    },
+    true
+  );
+
+  log.addEventListener(
     "error",
     (event) => {
       const img = event.target;
       if (!img || img.tagName !== "IMG") return;
       const figure = img.closest(".gen-img");
-      if (!figure) return;
-      const link = document.createElement("a");
-      link.className = "img-fallback";
-      link.href = img.currentSrc || img.src;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-      link.textContent = "image link — open in a new tab";
-      figure.replaceWith(link);
+      if (figure) markImage(figure, "failed");
     },
     true
   );
