@@ -214,7 +214,7 @@ Routes:
 | GET, POST | `/v1/chat/stream`, `/v1/stream` | SSE: `thinking_delta`, `delta`, `done` |
 | GET | `/v1/usage` | one snapshot from the instance that answered |
 | GET | `/v1/usage/stream` | SSE, a snapshot every 2s from one pinned instance |
-| POST | `/v1/chat/completions` | OpenAI shim, `stream` supported |
+| POST | `/v1/chat/completions` | OpenAI shim, `stream` and `tools[]` supported |
 | GET, POST | `/v1/raw` | upstream body head + structural probe |
 
 POST takes the same fields as a JSON body, so `{"ask":"hi","think":true}` and
@@ -304,6 +304,45 @@ curl -s localhost:8787/v1/chat/completions \
 ```
 
 Point any OpenAI client at `http://127.0.0.1:8787/v1` with any dummy key.
+
+#### Tool calling
+
+The upstream is a web chat with no function-calling API, so `tools[]` is served
+by a prompt-level bridge rather than a wire protocol:
+
+1. Every schema is rendered into the prompt as `name`, `description` and a
+   compact JSON Schema, followed by one instruction: reply with a single fenced
+   ```json {"tool": "...", "arguments": {...}}``` block, or plain prose.
+2. The reply is parsed. A fenced object, a bare object, an array of calls and
+   stringified `arguments` all work; the tool name must exist in the request.
+3. A match becomes a real OpenAI `tool_calls` array with
+   `finish_reason: "tool_calls"` and `content: null`.
+4. A reply that names an unknown tool gets exactly one repair round trip. Prose
+   passes through untouched, so a client that never calls a tool sees no
+   difference.
+5. `role: "tool"` results and assistant `tool_calls` are labelled in the
+   transcript (`Tool result (bash): ...`, `Assistant called: bash({...})`) so the
+   model can tell them from user turns. `tool_choice: "none"` disables the
+   bridge.
+
+```bash
+curl -s localhost:8787/v1/chat/completions \
+  -H 'content-type: application/json' \
+  -d '{"model":"gemini-web",
+       "messages":[{"role":"user","content":"read a.py"}],
+       "tools":[{"type":"function","function":{"name":"read_file",
+         "description":"Read a file.",
+         "parameters":{"type":"object","properties":{"path":{"type":"string"}},
+                       "required":["path"]}}}]}'
+# -> choices[0].finish_reason == "tool_calls"
+#    choices[0].message.tool_calls[0].function ==
+#      {"name":"read_file","arguments":"{\"path\": \"a.py\"}"}
+```
+
+Because the call is emulated, it is not free: the reply is buffered (a streamed
+tool call cannot be un-streamed), fidelity is high but not 100%, and parallel
+calls are best-effort. It is enough for opencode, Cline, Continue and Aider to
+run a real tool loop.
 
 ### Gateway
 

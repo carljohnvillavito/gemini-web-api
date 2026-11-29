@@ -27,6 +27,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import secrets
 import time
 from contextlib import asynccontextmanager
@@ -618,17 +619,340 @@ def _completion_id() -> str:
     return "chatcmpl-" + secrets.token_hex(12)
 
 
+# --------------------------------------------------- prompt-level tool calls
+#
+# The upstream is a web chat, not a tool-calling model: it has no notion of
+# function schemas, so a client that sends ``tools[]`` (every coding agent
+# does) would get prose back and stall in its loop. The bridge below renders
+# the schemas into the prompt, asks for one fenced JSON object per call, and
+# parses that back into real OpenAI ``tool_calls``. It is emulation, so it is
+# allowed to fail -- when the model answers in prose the reply is passed
+# through unchanged and the client sees ordinary text.
+
+TOOL_PROTOCOL = """You can call tools. A tool call is the ONLY thing in your reply: one fenced json block, no prose around it.
+
+```json
+{"tool": "tool_name", "arguments": {"arg": "value"}}
+```
+
+Rules:
+- Use the exact tool name from the list below.
+- "arguments" must be an object that satisfies that tool's parameters schema.
+- One call per reply. Never invent a tool that is not listed.
+- If no tool is needed, reply in plain prose with no fenced block at all.
+- After a tool result arrives, either call another tool or answer in prose."""
+
+FENCE_RE = re.compile(r"```(?:json)?[ \t]*\n?([\s\S]{0,20000}?)```", re.IGNORECASE)
+MAX_TOOL_PROMPT = 24000
+
+
+def _tool_specs(tools) -> list[dict]:
+    """Normalise the shapes clients send into ``{name, description, parameters}``.
+
+    OpenAI nests the definition under ``function``; a few clients (and the
+    Anthropic-style shims) send it flat. Both are accepted, and anything
+    without a usable name is dropped rather than trusted.
+    """
+    specs: list[dict] = []
+    if not isinstance(tools, list):
+        return specs
+    for entry in tools:
+        if not isinstance(entry, dict):
+            continue
+        fn = entry.get("function")
+        if not isinstance(fn, dict):
+            fn = entry
+        name = fn.get("name")
+        if not isinstance(name, str) or not name.strip():
+            continue
+        parameters = fn.get("parameters") or fn.get("input_schema") or {"type": "object"}
+        if not isinstance(parameters, dict):
+            parameters = {"type": "object"}
+        specs.append(
+            {
+                "name": name.strip(),
+                "description": str(fn.get("description") or "").strip(),
+                "parameters": parameters,
+            }
+        )
+    return specs
+
+
+def agent_messages_to_prompt(messages: list) -> str:
+    """Flatten a transcript without losing tool structure.
+
+    ``role: "tool"`` results and assistant ``tool_calls`` are the only way an
+    agent loop makes sense, so they are labelled instead of concatenated
+    blindly -- an unlabelled blob reads as a user turn to the model.
+    """
+    parts: list[str] = []
+    for message in messages:
+        if not isinstance(message, dict):
+            continue
+        role = message.get("role", "user")
+        content = message.get("content", "")
+        if isinstance(content, list):
+            content = "".join(
+                part.get("text", "") for part in content if isinstance(part, dict)
+            )
+        if content is None:
+            content = ""
+        if not isinstance(content, str):
+            content = str(content)
+
+        if role == "tool":
+            label = message.get("name") or message.get("tool_call_id") or "tool"
+            parts.append(f"Tool result ({label}): {content}")
+        elif role == "assistant":
+            calls = message.get("tool_calls")
+            if isinstance(calls, list) and calls:
+                rendered = []
+                for call in calls:
+                    if not isinstance(call, dict):
+                        continue
+                    fn = call.get("function") if isinstance(call.get("function"), dict) else call
+                    rendered.append(f"{fn.get('name')}({fn.get('arguments') or '{}'})")
+                if rendered:
+                    parts.append("Assistant called: " + "; ".join(rendered))
+            if content.strip():
+                parts.append(f"Assistant: {content}")
+        elif role == "system":
+            parts.append(f"System: {content}")
+        else:
+            parts.append(f"User: {content}")
+    return "\n\n".join(part for part in parts if part.strip())
+
+
+def _tool_prompt(prompt: str, specs: list[dict]) -> str:
+    lines = [TOOL_PROTOCOL, "", "Tools:"]
+    for spec in specs:
+        lines.append(f"- {spec['name']}: {spec['description'] or 'no description'}")
+        schema = json.dumps(spec["parameters"], ensure_ascii=False, separators=(",", ":"))
+        lines.append(f"  parameters: {schema[:4000]}")
+    head = "\n".join(lines)
+    return f"{head[:MAX_TOOL_PROMPT]}\n\nConversation:\n{prompt}"
+
+
+def _extract_calls(text: str, names: set[str]) -> tuple[list[tuple[str, dict]], bool]:
+    """Return ``(calls, attempted)``.
+
+    ``attempted`` is true when the reply contained something shaped like a
+    call -- a fenced JSON object with a name -- but the name did not match a
+    real tool. That is the only case worth a repair round trip; prose that
+    merely happens to contain braces is not.
+    """
+    text = text or ""
+    blocks = [block.strip() for block in FENCE_RE.findall(text)]
+    if not blocks:
+        start = text.find("{")
+        if start != -1:
+            blocks = [text[start:].strip()]
+
+    attempted = False
+    for block in blocks:
+        try:
+            data = json.loads(block)
+        except Exception:
+            continue
+        entries = data if isinstance(data, list) else [data]
+        calls: list[tuple[str, dict]] = []
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            raw_name = entry.get("tool")
+            if isinstance(raw_name, dict):
+                arguments = raw_name.get("arguments", entry.get("arguments", {}))
+                raw_name = raw_name.get("name")
+            else:
+                arguments = entry.get("arguments", entry.get("parameters", {}))
+                if raw_name is None:
+                    raw_name = entry.get("name")
+                if raw_name is None and isinstance(entry.get("function"), dict):
+                    fn = entry["function"]
+                    raw_name = fn.get("name")
+                    arguments = fn.get("arguments", arguments)
+            if not isinstance(raw_name, str):
+                continue
+            attempted = True
+            if isinstance(arguments, str):
+                try:
+                    arguments = json.loads(arguments)
+                except Exception:
+                    arguments = {"value": arguments}
+            if not isinstance(arguments, dict):
+                arguments = {"value": arguments}
+            if raw_name.strip() in names:
+                calls.append((raw_name.strip(), arguments))
+        if calls:
+            return calls, True
+    return [], attempted
+
+
+def _tool_call_payload(calls: list[tuple[str, dict]]) -> list[dict]:
+    return [
+        {
+            "id": "call_" + secrets.token_hex(8),
+            "type": "function",
+            "function": {
+                "name": name,
+                "arguments": json.dumps(args, ensure_ascii=False),
+            },
+        }
+        for name, args in calls
+    ]
+
+
+REPAIR_SUFFIX = (
+    "\n\nYour last reply did not contain a valid tool call. Reply again with "
+    "ONLY the fenced json block using a tool name from the list, or plain "
+    "prose if no tool is needed."
+)
+
+
+async def _agent_completions(request, body: dict, messages: list, specs: list[dict]):
+    """Tool-aware completion. Buffered on purpose.
+
+    A streamed reply cannot be un-streamed once the model turns out to have
+    emitted a tool call, so the upstream call is collected first and the SSE
+    framing is produced afterwards. Agents do not render tokens, so the only
+    cost is latency on the first byte.
+    """
+    completion_id = _completion_id()
+    created = int(time.time())
+    model = body.get("model") or "gemini-web"
+    conversation_id = body.get("conversation_id")
+    stream = bool(body.get("stream"))
+    names = {spec["name"] for spec in specs}
+    prompt = _tool_prompt(agent_messages_to_prompt(messages), specs)
+
+    try:
+        client = await engine.get()
+        reply = await client.generate(prompt, _chat_for(conversation_id))
+        calls, attempted = _extract_calls(reply.text, names)
+        if attempted and not calls:
+            retry = await client.generate(prompt + REPAIR_SUFFIX, _chat_for(conversation_id))
+            retry_calls, _ = _extract_calls(retry.text, names)
+            if retry_calls:
+                calls = retry_calls
+                reply = retry
+        text = reply.text
+        cid = _remember(reply)
+        usage.tag(
+            _kid(request),
+            tokens=max(1, (len(text) + len(prompt)) // 4),
+            tools="agent",
+            cid=cid or "",
+        )
+    except GeminiError as exc:
+        return _error(exc)
+    except Exception as exc:  # noqa: BLE001
+        return _error(exc, 500)
+
+    tool_calls = _tool_call_payload(calls)
+    usage_block = {
+        "prompt_tokens": max(1, len(prompt) // 4),
+        "completion_tokens": max(1, len(text) // 4),
+        "total_tokens": max(2, (len(prompt) + len(text)) // 4),
+    }
+
+    if not stream:
+        message = {"role": "assistant", "content": None if tool_calls else text}
+        if tool_calls:
+            message["tool_calls"] = tool_calls
+        return JSONResponse(
+            {
+                "id": completion_id,
+                "object": "chat.completion",
+                "created": created,
+                "model": model,
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": message,
+                        "finish_reason": "tool_calls" if tool_calls else "stop",
+                    }
+                ],
+                "usage": usage_block,
+                "conversation_id": cid,
+            }
+        )
+
+    def chunk(delta: dict, finish=None) -> bytes:
+        payload = {
+            "id": completion_id,
+            "object": "chat.completion.chunk",
+            "created": created,
+            "model": model,
+            "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
+        }
+        return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n".encode()
+
+    def body_iter():
+        yield chunk({"role": "assistant", "content": ""})
+        if tool_calls:
+            yield chunk(
+                {
+                    "tool_calls": [
+                        {
+                            "index": index,
+                            "id": call["id"],
+                            "type": "function",
+                            "function": call["function"],
+                        }
+                        for index, call in enumerate(tool_calls)
+                    ]
+                }
+            )
+            yield chunk({}, "tool_calls")
+        else:
+            # Split on paragraph boundaries so a client that does render
+            # progressively still gets several chunks out of a buffered reply.
+            for piece in _split_for_stream(text):
+                yield chunk({"content": piece})
+            yield chunk({}, "stop")
+        if cid:
+            yield f"data: {json.dumps({'conversation_id': cid})}\n\n".encode()
+        yield b"data: [DONE]\n\n"
+
+    return StreamingResponse(
+        body_iter(),
+        media_type="text/event-stream",
+        headers={"cache-control": "no-cache, no-transform", "x-accel-buffering": "no"},
+    )
+
+
+def _split_for_stream(text: str, size: int = 240) -> list[str]:
+    if not text:
+        return []
+    pieces: list[str] = []
+    for paragraph in text.split("\n\n"):
+        while len(paragraph) > size:
+            cut = paragraph.rfind(" ", 0, size)
+            if cut < size // 2:
+                cut = size
+            pieces.append(paragraph[:cut])
+            paragraph = paragraph[cut:]
+        pieces.append(paragraph + "\n\n")
+    return pieces
+
+
 async def v1_completions(request):
     try:
         body = await _read_json(request)
         messages = body.get("messages")
         if not isinstance(messages, list) or not messages:
             raise ValueError("'messages' must be a non-empty array")
-        prompt = messages_to_prompt(messages)
+        specs = _tool_specs(body.get("tools"))
+        if body.get("tool_choice") == "none":
+            specs = []
+        prompt = agent_messages_to_prompt(messages) if specs else messages_to_prompt(messages)
         if not prompt.strip():
             raise ValueError("messages contained no text")
     except ValueError as exc:
         return _error(exc, 400)
+
+    if specs:
+        return await _agent_completions(request, body, messages, specs)
 
     completion_id = _completion_id()
     created = int(time.time())
