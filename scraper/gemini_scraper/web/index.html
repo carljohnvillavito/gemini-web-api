@@ -605,7 +605,7 @@ data: [DONE]</code></pre>
         <article class="card">
           <span class="card-icon"><svg aria-hidden="true"><use href="#i-bolt"/></svg></span>
           <h3>Bounded requests</h3>
-          <p>30 requests/minute per client by default, 64 KiB body ceiling, method allowlist, and no request body echoed into logs.</p>
+          <p>30 requests/minute per client by default, 1 MiB body ceiling, method allowlist, and no request body echoed into logs.</p>
         </article>
         <article class="card">
           <span class="card-icon"><svg aria-hidden="true"><use href="#i-lock"/></svg></span>
@@ -669,7 +669,7 @@ data: [DONE]</code></pre>
             <tr><td><code>GEMINI_REQUIRE_KEY</code></td><td>hosted: on</td><td>Force the gate either way.</td></tr>
             <tr><td><code>GEMINI_ALLOWED_ORIGINS</code></td><td>none</td><td>Comma-separated CORS allowlist.</td></tr>
             <tr><td><code>GEMINI_RATE_LIMIT</code></td><td>hosted: 30</td><td>Requests per minute per client.</td></tr>
-            <tr><td><code>GEMINI_MAX_BODY</code></td><td>65536</td><td>Body ceiling in bytes.</td></tr>
+            <tr><td><code>GEMINI_MAX_BODY</code></td><td>1048576</td><td>Body ceiling in bytes.</td></tr>
             <tr><td><code>GEMINI_ENABLE_RAW</code></td><td>hosted: off</td><td>Expose <code>/v1/raw</code>.</td></tr>
           </tbody>
         </table>

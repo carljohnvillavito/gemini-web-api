@@ -405,7 +405,7 @@ switch is an environment variable so the same image runs locally and hosted.
 | `GEMINI_REQUIRE_KEY` | on only if a key exists | on | force the gate either way |
 | `GEMINI_ALLOWED_ORIGINS` | `*` | none | comma-separated CORS allowlist |
 | `GEMINI_RATE_LIMIT` | `0` (off) | `30`/min | per-client sliding window |
-| `GEMINI_MAX_BODY` | `65536` | `65536` | request body ceiling in bytes |
+| `GEMINI_MAX_BODY` | `1048576` | `1048576` | request body ceiling in bytes |
 | `GEMINI_ENABLE_RAW` | on | off | expose `/v1/raw` |
 | `GEMINI_COOKIE_PERSIST` | on | off | write a rotated jar back to disk |
 | `GEMINI_CLAIM_CODE` | — | — | optional lock: set it and minting needs the code |
