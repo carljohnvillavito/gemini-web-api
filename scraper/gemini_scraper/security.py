@@ -148,7 +148,10 @@ def max_body_bytes() -> int:
             return max(1024, int(raw))
         except ValueError:
             pass
-    return 64 * 1024
+    # A coding agent sends its whole system prompt, every tool schema and the
+    # transcript on each turn; 64 KiB rejects the first real request. 1 MiB
+    # matches the Node gateway and still bounds the function's memory.
+    return 1024 * 1024
 
 
 def raw_enabled() -> bool:

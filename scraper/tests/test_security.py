@@ -76,7 +76,7 @@ class LimitsTests(EnvCase):
         self.assertEqual(security.allowed_origins(), ["*"])
         self.assertEqual(security.rate_limit_per_minute(), 0)
         self.assertTrue(security.raw_enabled())
-        self.assertEqual(security.max_body_bytes(), 65536)
+        self.assertEqual(security.max_body_bytes(), 1024 * 1024)
 
     def test_hosted_defaults(self):
         os.environ["VERCEL"] = "1"
